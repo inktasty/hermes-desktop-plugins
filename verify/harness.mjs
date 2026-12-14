@@ -2245,6 +2245,37 @@ async function testOpencodeUsage() {
     console.log('canonical shell refresh regression: ' + (passes - before) + '/3 passed')
   }
 
+  // The app's RPC layer refuses a sessionless call with `not_found` before it
+  // reaches the gateway, so the refusal check must cover that shape too.
+  {
+    const before = passes
+    const { mod: notFoundMod } = await loadPlugin('opencode-usage', { fresh: 'canonical-notfound', scriptsDir: '/tmp/hdp-test/scripts' })
+    const shellCalls = []
+    sdk.host.state.focusedSessionId.set('sess-opencode-notfound')
+    sdk.setRpc(async (method, params) => {
+      if (method === 'shell.exec') {
+        shellCalls.push({ ...params })
+        if (!params.session_id) throw new Error('not_found')
+        const cmd = String(params.command || '')
+        if (cmd.includes('opencode_go_models.py')) return { stdout: packPayload(modelsPayload), stderr: '', code: 0 }
+        if (cmd.includes('opencode_go_usage.py')) return { stdout: JSON.stringify(snap), stderr: '', code: 0 }
+      }
+      return {}
+    })
+    const { ctx: nfCtx, contributions: nfContributions } = captureCtx()
+    stubTimers()
+    notFoundMod.register(nfCtx)
+    restoreTimers()
+    await settle(16)
+    const nfChip = nfContributions.find(c => c.id === 'chip')
+    check('canonical shell refresh: a not_found refusal is retried with the focused session',
+      shellCalls.some(c => c.session_id == null) && shellCalls.some(c => c.session_id === 'sess-opencode-notfound'),
+      JSON.stringify(shellCalls))
+    check('canonical shell refresh: the not_found retry reaches the chip', render(nfChip.render).text.includes(wantPct), render(nfChip.render).text)
+    sdk.host.state.focusedSessionId.set(null)
+    console.log('canonical not_found refusal regression: ' + (passes - before) + '/2 passed')
+  }
+
   Date.now = realNow
 }
 
@@ -2270,11 +2301,18 @@ async function proveOracle() {
 // them. The fixture slices are generated here, never captured from an account.
 async function testSpoolTransport() {
   console.log('--- opencode-usage spool transport')
+  const baseModels = makeModelsPayload(Date.now())
+  // Gzip of the small fixture fits in one slice. Pad with an incompressible blob
+  // so both spool slices are genuinely non-empty, as they are for a real over-budget
+  // payload -- a truncated-part check must actually truncate something.
+  let filler = ''
+  for (let i = 0; i < 900; i += 1) filler += (i * 2654435761 % 0xffffff).toString(36)
   const envelope = JSON.stringify({
     ok: true,
-    gzip: gzipSync(Buffer.from(JSON.stringify(makeModelsPayload(Date.now())))).toString('base64')
+    gzip: gzipSync(Buffer.from(JSON.stringify({ ...baseModels, filler }))).toString('base64')
   })
-  const PARTS = 2
+  check('spool fixture spans two non-empty slices', envelope.slice(0, 3500).length === 3500 && envelope.slice(3500).length > 0, String(envelope.length))
+  const PARTS = Math.ceil(envelope.length / 3500)
   // Two slices that straddle the 3500-char boundary the script uses, so a plugin
   // that dropped or reordered one would fail to parse rather than pass by luck.
   const partOf = i => envelope.slice(i * 3500, (i + 1) * 3500)
@@ -2285,7 +2323,7 @@ async function testSpoolTransport() {
   // must fail here instead of looking fine until a payload outgrows the stdout budget.
   const SPOOL_ID = 'a1b2c3d4e5f60718'
 
-  async function renderWithDescriptor(descriptor, fresh) {
+  async function renderWithDescriptor(descriptor, fresh, partFn) {
     const mod = (await loadPlugin('opencode-usage', { fresh: fresh, scriptsDir: '/tmp/hdp-test/scripts' })).mod
     const { ctx, contributions } = captureCtx()
     const calls = []
@@ -2297,7 +2335,7 @@ async function testSpoolTransport() {
           const m = cmd.match(/--part (\d+) --id ([0-9a-f]{16})$/)
           if (m) {
             if (m[2] !== SPOOL_ID) return { stdout: JSON.stringify({ ok: false, error: 'bad spool id' }) + '\n', stderr: '', code: 0 }
-            return { stdout: partOf(Number(m[1])), stderr: '', code: 0 }
+            return { stdout: partFn ? partFn(Number(m[1])) : partOf(Number(m[1])), stderr: '', code: 0 }
           }
           return { stdout: descriptor + '\n', stderr: '', code: 0 }
         }
@@ -2334,6 +2372,53 @@ async function testSpoolTransport() {
   const noIdOut = await waitForText(noId.page.render, /no usable id/)
   check('spool: a spool descriptor without an id is refused', /no usable id/.test(noIdOut.text), noIdOut.text.slice(0, 300))
   check('spool: the id-less descriptor reads no parts', noId.calls.filter(c => /--part \d+/.test(c)).length === 0, JSON.stringify(noId.calls))
+
+  // A slice clipped by the gateway's stdout tail must fail at the join, never
+  // reach atob as half a base64 string. This is the raw DOMException the panel
+  // used to show ("Failed to execute 'atob' ...").
+  const descriptor = JSON.stringify({ ok: true, spool: { parts: PARTS, bytes: envelope.length, id: SPOOL_ID } })
+  const clipped = await renderWithDescriptor(descriptor, 96, i => (i === PARTS - 1 ? partOf(i).slice(0, -40) : partOf(i)))
+  const clippedOut = await waitForText(clipped.page.render, /did not join into JSON/)
+  check('spool: a truncated part is reported at the join', /did not join into JSON/.test(clippedOut.text), clippedOut.text.slice(0, 300))
+  check('spool: a truncated part never leaks a raw atob error', !/atob/.test(clippedOut.text) && /Models on Go/.test(clippedOut.text), clippedOut.text.slice(0, 300))
+
+  const badPart = await renderWithDescriptor(descriptor, 95, i => (i === PARTS - 1 ? JSON.stringify({ ok: false, error: 'bad spool id' }) : partOf(i)))
+  const badPartOut = await waitForText(badPart.page.render, /could not read its spooled payload/)
+  check('spool: a part-level gateway error is named, not spliced into the envelope',
+        /could not read its spooled payload/.test(badPartOut.text) && /bad spool id/.test(badPartOut.text),
+        badPartOut.text.slice(0, 300))
+}
+
+async function testMalformedEnvelopes() {
+  console.log('--- opencode-usage malformed gzip envelope')
+  const snap = makeSnapshot(Date.now())
+  const goodGzip = gzipSync(Buffer.from(JSON.stringify(makeModelsPayload(Date.now())))).toString('base64')
+  const cases = [
+    ['invalid characters', 'not*base64!'],
+    ['truncated tail', goodGzip.slice(0, goodGzip.length - 3)]
+  ]
+  for (const [label, gzip] of cases) {
+    const mod = (await loadPlugin('opencode-usage', { fresh: 200 + gzip.length, scriptsDir: '/tmp/hdp-test/scripts' })).mod
+    const { ctx, contributions } = captureCtx()
+    sdk.setRpc(async (method, params) => {
+      if (method === 'shell.exec') {
+        const cmd = String(params && params.command || '')
+        if (cmd.includes('opencode_go_models.py')) return { stdout: JSON.stringify({ ok: true, gzip }) + '\n', stderr: '', code: 0 }
+        if (cmd.includes('opencode_go_usage.py')) return { stdout: JSON.stringify(snap), stderr: '', code: 0 }
+      }
+      return {}
+    })
+    stubTimers()
+    mod.register(ctx)
+    restoreTimers()
+    const refresh = contributions.find(c => c.area === 'palette' && c.data.id === 'opencodeGo.refresh')
+    await refresh.data.run()
+    await settle(20)
+    const page = contributions.find(c => c.area === 'routes')
+    const out = await waitForText(page.render, /not valid base64/)
+    check('malformed gzip (' + label + ') names the cause', /not valid base64/.test(out.text), out.text.slice(0, 300))
+    check('malformed gzip (' + label + ') shows no raw atob error', !/atob/.test(out.text) && /Models on Go/.test(out.text), out.text.slice(0, 300))
+  }
 }
 
 async function testPythonFallback() {
@@ -2440,6 +2525,7 @@ await testDeepseekRate()
 await testSessionUsage()
 await testOpencodeUsage()
 await testSpoolTransport()
+await testMalformedEnvelopes()
 await testPythonFallback()
 await testOpencodeRefreshRace()
 await proveOracle()

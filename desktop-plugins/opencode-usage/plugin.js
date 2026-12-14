@@ -140,8 +140,12 @@ function currentSessionId() {
   }
 }
 
-function isInvalidParams(e) {
-  return Boolean(e) && (e.code === 4001 || (e.data && e.data.reason === 'invalid_params') || /invalid_params/i.test(String(e.message || e)))
+// The single-backend gateway refuses a sessionless shell.exec in two flavours:
+// the gateway itself says `invalid_params`, while the app's RPC layer can answer
+// `not_found` before the call reaches it. Both mean "name a live session".
+function isSessionRefusal(e) {
+  const text = String((e && (e.message || (e.data && e.data.reason))) || e || '')
+  return Boolean(e) && (e.code === 4001 || /invalid_params|not_found/i.test(text))
 }
 
 // ---- settings ---------------------------------------------------------------
@@ -377,13 +381,29 @@ function parseSnapshot(stdout) {
 async function unwrap(payload) {
   if (!payload || typeof payload.gzip !== 'string') return payload
   if (typeof DecompressionStream !== 'function') {
-    throw new Error('this app build cannot inflate the model list (no DecompressionStream)')
+    throw new Error('this app build cannot inflate the gateway payload (no DecompressionStream)')
   }
-  const binary = atob(payload.gzip)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-  return JSON.parse(await new Response(stream).text())
+  // atob() on a clipped or otherwise damaged tail throws a bare DOMException
+  // ("The string to be decoded is not correctly encoded"), which used to land in
+  // the panel as a raw browser error. Check the envelope first and name the cause.
+  const packed = payload.gzip.replace(/\s+/g, '')
+  if (!packed || packed.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(packed)) {
+    throw new Error('the gateway payload arrived clipped or corrupt (not valid base64); refresh again')
+  }
+  let bytes
+  try {
+    const binary = atob(packed)
+    bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  } catch (e) {
+    throw new Error('the gateway payload could not be base64-decoded: ' + (e && e.message ? e.message : String(e)))
+  }
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return JSON.parse(await new Response(stream).text())
+  } catch (e) {
+    throw new Error('the gateway payload could not be inflated: ' + (e && e.message ? e.message : String(e)))
+  }
 }
 
 function windowList(snap) {
@@ -1658,7 +1678,7 @@ export default {
         if (shellNeedsSession == null) shellNeedsSession = false
         return resp
       } catch (e) {
-        if (!isInvalidParams(e)) throw e
+        if (!isSessionRefusal(e)) throw e
         shellNeedsSession = true
         if (!sid) throw new Error('this gateway requires an active local session before shell.exec can run gateway scripts')
         return host.request('shell.exec', { ...base, session_id: sid })
@@ -1734,7 +1754,18 @@ export default {
       let text = ''
       for (let i = 0; i < parts; i += 1) {
         const res = await execScript(scriptName, ['--part', String(i), '--id', spoolId])
-        text += res.stdout
+        const slice = String(res.stdout || '')
+        // print_part() answers a bad spool id with a JSON error instead of a
+        // slice. Name it here rather than splicing it into the envelope.
+        const trimmed = slice.trim()
+        if (trimmed.startsWith('{')) {
+          let one = null
+          try { one = JSON.parse(trimmed) } catch { /* a real slice starts with a JSON fragment */ }
+          if (one && one.ok === false) {
+            throw new Error('the gateway script could not read its spooled payload: ' + String(one.error || 'unknown error'))
+          }
+        }
+        text += slice
       }
       let envelope = null
       try {
@@ -1744,6 +1775,9 @@ export default {
       }
       if (!envelope || typeof envelope !== 'object') {
         throw new Error('the gateway script sent ' + parts + ' payload part(s) that did not join into JSON')
+      }
+      if (envelope.ok === false) {
+        throw new Error('the gateway script could not read its spooled payload: ' + String(envelope.error || 'unknown error'))
       }
       return envelope
     }
