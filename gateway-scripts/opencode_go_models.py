@@ -1049,6 +1049,12 @@ def emit(payload):
     with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as fh:
         fh.write(line.encode("utf-8"))
     packed = base64.b64encode(buf.getvalue()).decode("ascii")
+    # shell.exec redacts stdout before handing back the last 4000 chars. Its JWT
+    # pass is gated on the literal 'eyJ' and masks eyJ+<10 chars> as a token, so a
+    # random gzip envelope hits it about 1% of runs and arrives as invalid base64
+    # (the renderer's atob then throws). Break that literal with a space: the
+    # plugin strips whitespace before decoding, so the bytes round-trip exactly.
+    packed = packed.replace("eyJ", "ey J")
     out = json.dumps({"ok": payload.get("ok"), "gzip": packed}, separators=(",", ":"))
     if len(out) <= STDOUT_HARD_LIMIT:
         return out

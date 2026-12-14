@@ -1838,6 +1838,28 @@ async function testOpencodeUsage() {
   const bigOut = await waitForText(page.render, /Bulk Model 39/)
   check('gzipped catalog inflates and renders every row', /Models on Go\s*40/.test(bigOut.text) && /Bulk Model 39/.test(bigOut.text), bigOut.text.slice(0, 300))
 
+  // The gateway script breaks the redaction trigger 'eyJ' with a space before it
+  // ships the envelope. unwrap() strips whitespace first, so rows still render.
+  const packedObj = JSON.parse(packed)
+  const spacedPacked = JSON.stringify({
+    ...packedObj,
+    gzip: packedObj.gzip.slice(0, 100) + ' ' + packedObj.gzip.slice(100)
+  })
+  check('redaction-safe envelope carries an embedded space', /\s/.test(JSON.parse(spacedPacked).gzip), 'no space in fixture')
+  sdk.setRpc(async (method, params) => {
+    if (method === 'shell.exec') {
+      const cmd = String(params && params.command || '')
+      if (cmd.includes('opencode_go_models.py')) return { stdout: spacedPacked, stderr: '', code: 0 }
+      if (cmd.includes('opencode_go_usage.py')) return { stdout: JSON.stringify(snap), stderr: '', code: 0 }
+    }
+    return {}
+  })
+  await refreshPalette.data.run()
+  await settle(20)
+  const spacedOut = await waitForText(page.render, /Bulk Model 39/)
+  check('redaction-safe gzip (whitespace) inflates and renders every row',
+        /Models on Go\s*40/.test(spacedOut.text) && /Bulk Model 39/.test(spacedOut.text), spacedOut.text.slice(0, 300))
+
   // Truncated stdout, i.e. what the gateway hands back for an over-budget payload.
   // The section must name the reason instead of rendering nothing at all.
   sdk.setRpc(async (method, params) => {
@@ -2389,6 +2411,21 @@ async function testSpoolTransport() {
         badPartOut.text.slice(0, 300))
 }
 
+// Shared scaffold: load a fresh opencode-usage with a caller-supplied RPC stub,
+// run the Models refresh command, return the registered page.
+async function refreshModelsWith(fresh, rpcHandler) {
+  const mod = (await loadPlugin('opencode-usage', { fresh, scriptsDir: '/tmp/hdp-test/scripts' })).mod
+  const { ctx, contributions } = captureCtx()
+  sdk.setRpc(rpcHandler)
+  stubTimers()
+  mod.register(ctx)
+  restoreTimers()
+  const refresh = contributions.find(c => c.area === 'palette' && c.data.id === 'opencodeGo.refresh')
+  await refresh.data.run()
+  await settle(20)
+  return { page: contributions.find(c => c.area === 'routes'), contributions }
+}
+
 async function testMalformedEnvelopes() {
   console.log('--- opencode-usage malformed gzip envelope')
   const snap = makeSnapshot(Date.now())
@@ -2398,9 +2435,7 @@ async function testMalformedEnvelopes() {
     ['truncated tail', goodGzip.slice(0, goodGzip.length - 3)]
   ]
   for (const [label, gzip] of cases) {
-    const mod = (await loadPlugin('opencode-usage', { fresh: 200 + gzip.length, scriptsDir: '/tmp/hdp-test/scripts' })).mod
-    const { ctx, contributions } = captureCtx()
-    sdk.setRpc(async (method, params) => {
+    const { page } = await refreshModelsWith(200 + gzip.length, async (method, params) => {
       if (method === 'shell.exec') {
         const cmd = String(params && params.command || '')
         if (cmd.includes('opencode_go_models.py')) return { stdout: JSON.stringify({ ok: true, gzip }) + '\n', stderr: '', code: 0 }
@@ -2408,16 +2443,31 @@ async function testMalformedEnvelopes() {
       }
       return {}
     })
-    stubTimers()
-    mod.register(ctx)
-    restoreTimers()
-    const refresh = contributions.find(c => c.area === 'palette' && c.data.id === 'opencodeGo.refresh')
-    await refresh.data.run()
-    await settle(20)
-    const page = contributions.find(c => c.area === 'routes')
     const out = await waitForText(page.render, /not valid base64/)
     check('malformed gzip (' + label + ') names the cause', /not valid base64/.test(out.text), out.text.slice(0, 300))
     check('malformed gzip (' + label + ') shows no raw atob error', !/atob/.test(out.text) && /Models on Go/.test(out.text), out.text.slice(0, 300))
+  }
+}
+
+async function testErrorReasonsPreserved() {
+  console.log('--- opencode-usage gateway refusal reasons')
+  const snap = makeSnapshot(Date.now())
+  const cases = [
+    ['session refusal', { code: 4001, data: { reason: 'session_required_probe' }, message: 'sessionless call refused' }, /session_required_probe/],
+    ['plain refusal', { data: { reason: 'hardline_block_probe' }, message: 'permission denied' }, /hardline_block_probe/]
+  ]
+  for (const [label, err, want] of cases) {
+    const { page } = await refreshModelsWith(500 + label.length, async (method, params) => {
+      if (method === 'shell.exec') {
+        const cmd = String(params && params.command || '')
+        if (cmd.includes('opencode_go_models.py')) throw Object.assign(new Error(err.message), err)
+        if (cmd.includes('opencode_go_usage.py')) return { stdout: JSON.stringify(snap), stderr: '', code: 0 }
+      }
+      return {}
+    })
+    const out = await waitForText(page.render, want)
+    const snippet = (out.text.match(/Gateway call failed[^\n]{0,220}/) || [out.text.slice(0, 220)])[0]
+    check(label + ': data.reason survives the panel message', want.test(out.text), snippet)
   }
 }
 
@@ -2526,6 +2576,7 @@ await testSessionUsage()
 await testOpencodeUsage()
 await testSpoolTransport()
 await testMalformedEnvelopes()
+await testErrorReasonsPreserved()
 await testPythonFallback()
 await testOpencodeRefreshRace()
 await proveOracle()

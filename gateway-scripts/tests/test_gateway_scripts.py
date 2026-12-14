@@ -9,12 +9,16 @@ Run:  python3 -m unittest discover -s gateway-scripts/tests
   or: python3 gateway-scripts/tests/test_gateway_scripts.py
 """
 
+import base64
 import contextlib
 import datetime as dt
+import gzip
 import importlib.util
 import io
 import json
 import os
+import random
+import string
 import sys
 import tempfile
 import unittest
@@ -360,6 +364,45 @@ class GatewayScriptTests(unittest.TestCase):
             rc = self.models.print_part(0, "0" * 16)
         self.assertEqual(rc, 1)
         self.assertIn("no spooled payload", buf.getvalue())
+
+    def test_emit_neutralises_jwt_redaction_literal(self):
+        # shell.exec redacts stdout before the 4000-char tail; its JWT pass is
+        # gated on the literal 'eyJ' and masks eyJ+<10 chars> as a token, which
+        # corrupts ~1% of random gzip envelopes into invalid base64. Pick a
+        # payload whose RAW envelope contains that literal, then assert emit()
+        # breaks it and the bytes still round-trip after whitespace is stripped.
+        def make_payload(seed):
+            rng = random.Random(seed)
+            models = []
+            for i in range(34):
+                tail = "".join(rng.choice(string.ascii_letters + string.digits) for _ in range(12))
+                models.append({
+                    "id": "model-" + tail,
+                    "name": "Model " + tail,
+                    "note": "".join(rng.choice(string.ascii_letters + " /:+=-_") for _ in range(40)),
+                    "released": "2026-12-01",
+                })
+            return {"ok": True, "fetched_at": "2026-12-14T00:00:00Z", "models": models}
+
+        def raw_packed(payload):
+            line = json.dumps(payload, separators=(",", ":"))
+            buf = io.BytesIO()
+            with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as fh:
+                fh.write(line.encode("utf-8"))
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+
+        chosen = None
+        for seed in range(400):
+            payload = make_payload(seed)
+            if "eyJ" in raw_packed(payload):
+                chosen = payload
+                break
+        self.assertIsNotNone(chosen, "no synthetic envelope contained the redaction literal")
+        packed = json.loads(self.models.emit(chosen))["gzip"]
+        self.assertNotIn("eyJ", packed)
+        raw = base64.b64decode("".join(packed.split()), validate=True)
+        with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as fh:
+            self.assertEqual(json.loads(fh.read().decode("utf-8")), chosen)
 
     # -- announcement expiry ----------------------------------------------
 

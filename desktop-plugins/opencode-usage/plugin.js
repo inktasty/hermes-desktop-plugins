@@ -148,6 +148,17 @@ function isSessionRefusal(e) {
   return Boolean(e) && (e.code === 4001 || /invalid_params|not_found/i.test(text))
 }
 
+// A gateway refusal carries its real cause in data.reason (and sometimes code).
+// Keep those fields in the text the panel shows: a generic message alone hides
+// why shell.exec was refused.
+function errorText(e) {
+  const msg = e && e.message ? String(e.message) : String(e)
+  const bits = []
+  if (e && typeof e.code === 'number') bits.push('code ' + e.code)
+  if (e && e.data && e.data.reason) bits.push('reason ' + String(e.data.reason))
+  return bits.length ? msg + ' (' + bits.join('; ') + ')' : msg
+}
+
 // ---- settings ---------------------------------------------------------------
 // Persisted through ctx.storage, so a choice survives a reload. Every field has a
 // default and a stored blob is sanitised field by field, so a value written by an
@@ -1665,12 +1676,13 @@ export default {
   register(ctx) {
     pluginCtx = ctx
     let shellNeedsSession = null
+    let shellRefusalReason = ''
 
     async function shellRequest(command) {
       const base = { command }
       const sid = currentSessionId()
       if (shellNeedsSession === true) {
-        if (!sid) throw new Error('this gateway requires an active local session before shell.exec can run gateway scripts')
+        if (!sid) throw new Error('this gateway requires an active local session before shell.exec can run gateway scripts' + (shellRefusalReason ? ' (' + shellRefusalReason + ')' : ''))
         return host.request('shell.exec', { ...base, session_id: sid })
       }
       try {
@@ -1680,7 +1692,8 @@ export default {
       } catch (e) {
         if (!isSessionRefusal(e)) throw e
         shellNeedsSession = true
-        if (!sid) throw new Error('this gateway requires an active local session before shell.exec can run gateway scripts')
+        shellRefusalReason = errorText(e)
+        if (!sid) throw new Error('this gateway requires an active local session before shell.exec can run gateway scripts' + ' (' + shellRefusalReason + ')')
         return host.request('shell.exec', { ...base, session_id: sid })
       }
     }
@@ -1732,7 +1745,7 @@ export default {
         }
       }
       const tried = candidates.join(', ')
-      throw new Error('no working python on the gateway shell (tried ' + tried + ')' + (lastCode != null ? '; exit ' + lastCode : '') + (lastError ? '; ' + (lastError.message || lastError) : '') + (sawOutput ? '; the script printed output this plugin could not parse (larger than the gateway reply limit?)' : '') + '; run install.sh on the gateway')
+      throw new Error('no working python on the gateway shell (tried ' + tried + ')' + (lastCode != null ? '; exit ' + lastCode : '') + (lastError ? '; ' + errorText(lastError) : '') + (sawOutput ? '; the script printed output this plugin could not parse (larger than the gateway reply limit?)' : '') + '; run install.sh on the gateway')
     }
 
     // shell.exec hands back only the LAST 4000 characters of stdout, so the script
@@ -1837,7 +1850,7 @@ export default {
         $updatedAt.set(Date.now())
         $error.set(null)
       } catch (e) {
-        if (generation === usageGeneration) $error.set('Gateway call failed: ' + (e && e.message ? e.message : String(e)) + FAILURE_HINT)
+        if (generation === usageGeneration) $error.set('Gateway call failed: ' + errorText(e) + FAILURE_HINT)
       } finally {
         if (generation === usageGeneration) $loading.set(false)
       }
@@ -1861,7 +1874,7 @@ export default {
           ctx.storage.set('models_v3', payload)
         }
       } catch (e) {
-        if (generation === modelsGeneration) $modelsError.set('Gateway call failed: ' + (e && e.message ? e.message : String(e)) + FAILURE_HINT)
+        if (generation === modelsGeneration) $modelsError.set('Gateway call failed: ' + errorText(e) + FAILURE_HINT)
       } finally {
         if (generation === modelsGeneration) $modelsLoading.set(false)
       }
