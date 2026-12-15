@@ -864,6 +864,12 @@ export function ModelsTable({ models, error, initialControls }) {
 
   // Model | Released | In | Out | Cache | Cap | ≈ Req/mo | ZDR
   const gridTemplate = 'minmax(11rem, 1.6fr) 5.5rem 4rem 4rem 4.5rem 3.5rem 4.5rem 3.5rem'
+  // Minimum track sizes (40.5rem) plus the seven 0.5rem column gaps: 44rem.
+  // Every row is its own grid so it can carry a stripe, so all of them need one
+  // shared minimum width. Without it, a narrow pane makes the row boxes stop at
+  // the viewport while the columns keep going, so scrolling right shows zebra
+  // fill and borders that end mid-table.
+  const tableMinWidth = '44rem'
 
   // The docs' privacy footnotes, numbered in the order the models first appear
   // top to bottom. A note no rendered model references never gets a line.
@@ -894,9 +900,9 @@ export function ModelsTable({ models, error, initialControls }) {
   // ones a rendered model actually uses. No mark used, no line.
   const rendered = capped.concat(uncapped)
   const legendLines = []
-  if (rendered.some(m => m.price_source === 'catalog')) legendLines.push('† priced from the live catalog, not yet in the docs')
-  if (rendered.some(m => tierTitle(m))) legendLines.push('‡ tiered pricing; hover the model name for the tiers')
-  if (capped.some(m => m.cap_source === 'announcement')) legendLines.push('* cap announced by OpenCode on X, not in the docs')
+  if (rendered.some(m => m.price_source === 'catalog')) legendLines.push('† catalog price, not in docs')
+  if (rendered.some(m => tierTitle(m))) legendLines.push('‡ tiered; hover the name for tiers')
+  if (capped.some(m => m.cap_source === 'announcement')) legendLines.push('* cap from OpenCode on X, not in docs')
 
   function NameCell({ m }) {
     const catalogTitle = m.price_source === 'catalog' ? 'Priced from the live catalog; not yet listed in the docs' : null
@@ -907,7 +913,13 @@ export function ModelsTable({ models, error, initialControls }) {
     return jsxs('div', {
       className: 'flex min-w-0 items-center gap-1.5',
       children: [
-        jsx('span', { className: 'whitespace-nowrap', title: m.name, children: m.name }),
+        // Inline so a long name ellipsizes instead of pushing the dagger/double-dagger
+        // marks (and their tooltips) out of the 11rem name column.
+        jsx('span', {
+          style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          title: m.name,
+          children: m.name
+        }),
         m.promo
           ? jsx(Badge, { variant: 'warn', size: 'xs', title: m.promo, children: m.promo })
           : null,
@@ -1003,12 +1015,23 @@ export function ModelsTable({ models, error, initialControls }) {
     return text == null ? { title: NO_REGISTRY_DATE, children: DASH } : { children: text }
   }
 
-  function modelRow(m) {
-    return jsxs('div', {
+  // One row of the table: a REAL grid, not display:contents, so it can carry a
+  // background. Every style is inline: Tailwind compiles the app's own sources,
+  // never a plugin's, so a class here would silently paint nothing.
+  function modelRow(m, index) {
+    const rowStyle = {
+      display: 'grid',
+      columnGap: '0.5rem',
+      gridTemplateColumns: gridTemplate,
+      borderBottom: '1px solid var(--ui-stroke-tertiary)'
+    }
+    const props = {
       key: m.id,
-      className: cn(rowClass, 'contents'),
+      style: index % 2 === 1
+        ? { ...rowStyle, backgroundColor: 'var(--ui-bg-quaternary)' }
+        : rowStyle,
       children: [
-        jsx('div', { className: 'py-1', children: jsx(NameCell, { m }) }),
+        jsx('div', { className: 'py-1', style: { minWidth: 0, overflow: 'hidden' }, children: jsx(NameCell, { m }) }),
         jsx(RowCell, releaseCell(m)),
         jsx(RowCell, moneyCell(m.input)),
         jsx(RowCell, moneyCell(m.output)),
@@ -1017,11 +1040,17 @@ export function ModelsTable({ models, error, initialControls }) {
         jsx(RowCell, reqCell(m.req_month)),
         jsx(RowCell, zdrCell(m))
       ]
-    })
+    }
+    return jsx('div', props)
   }
 
-  const headerClass = 'border-b border-(--ui-stroke-secondary) py-1 text-[0.625rem] font-medium tracking-wide text-(--ui-text-quaternary) uppercase'
-  const rowClass = 'border-b border-(--ui-stroke-tertiary)'
+  const headerClass = 'py-1 font-medium tracking-wide text-(--ui-text-quaternary) uppercase'
+  const headerStyle = { display: 'grid', columnGap: '0.5rem', gridTemplateColumns: gridTemplate, borderBottom: '1px solid var(--ui-stroke-secondary)' }
+  const headerCell = (text, right) => jsx('div', {
+    className: headerClass,
+    style: right ? { fontSize: '0.625rem', textAlign: 'right' } : { fontSize: '0.625rem' },
+    children: text
+  })
 
   return jsxs('div', {
     className: 'flex flex-col gap-3',
@@ -1152,30 +1181,31 @@ export function ModelsTable({ models, error, initialControls }) {
         : jsx('div', {
             className: 'overflow-x-auto',
             children: jsxs('div', {
-              style: { display: 'grid', gridTemplateColumns: gridTemplate, gap: '0.5rem' },
+              style: { minWidth: tableMinWidth },
               children: [
-                jsx('div', { className: headerClass, children: 'Model' }),
-                jsx('div', { className: headerClass, children: 'Released' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: 'In' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: 'Out' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: 'Cache' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: 'Cap' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: '≈ Req/mo' }),
-                jsx('div', { className: cn(headerClass, 'text-right'), children: 'ZDR' }),
+                jsxs('div', {
+                  style: headerStyle,
+                  children: [
+                    headerCell('Model'),
+                    headerCell('Released'),
+                    headerCell('In', true),
+                    headerCell('Out', true),
+                    headerCell('Cache', true),
+                    headerCell('Cap', true),
+                    headerCell('≈ Req/mo', true),
+                    headerCell('ZDR', true)
+                  ]
+                }),
 
-                capped.map(modelRow),
+                capped.map((m, i) => modelRow(m, i)),
 
                 uncapped.length
                   ? jsx('div', {
                       className: 'border-b border-(--ui-stroke-secondary) py-1.5 text-[0.625rem] font-medium tracking-wide text-(--ui-text-quaternary) uppercase',
-                      // Spans the grid with an inline style: the utility class that
-                      // used to try this is one the app never compiles, so the
-                      // divider sat in the first column only.
-                      style: { gridColumn: '1 / -1' },
                       children: 'Also served by Go, no published cap'
                     })
                   : null,
-                uncapped.map(modelRow)
+                uncapped.map((m, i) => modelRow(m, capped.length + i))
               ]
             })
           }),
@@ -1214,8 +1244,8 @@ export function ModelsTable({ models, error, initialControls }) {
         children: [
           jsx('div', {
             children: (payload.sources && payload.sources.api
-              ? 'Prices, caps and ZDR from the OpenCode Go model list, cross-checked against the live catalog. '
-              : 'Prices and caps from the OpenCode Go docs, cross-checked against the live catalog. ')
+              ? 'Prices, caps, ZDR: OpenCode Go list + live catalog. '
+              : 'Prices and caps: OpenCode Go docs + live catalog. ')
               + (payload.counts ? payload.counts.catalog_mismatch + ' of ' + payload.counts.served + ' prices differ.' : '')
           }),
           payload.plan && (payload.plan.five_hour_share != null || payload.plan.weekly_share != null)
@@ -1501,6 +1531,12 @@ function UsagePage() {
     children: [
       jsxs('div', {
         className: 'flex items-center gap-2.5 border-b border-(--ui-stroke-secondary) px-5 py-3',
+        // Inline style: Tailwind compiles the app's own sources, never a plugin's, so a pr-* class
+        // would silently do nothing. The renderer-drawn minimize/maximize/close cluster is fixed at
+        // the window's top-right (138px wide, 34px tall, z-1600, no-drag) and paints after this
+        // pane, so it wins hit-testing wherever these buttons sit under it. Reserve the exact
+        // footprint the app publishes on <html> (145px at 100% scale, 0px fullscreen) plus a gap.
+        style: { paddingRight: 'max(1.25rem, calc(var(--window-controls-right, 8.625rem) + 0.5rem))' },
         children: [
           jsx(Codicon, { name: 'pulse', className: 'text-(--ui-text-tertiary)' }),
           jsx('span', { className: 'text-[0.8125rem] font-medium text-foreground', children: 'OpenCode Go' }),
@@ -1572,18 +1608,9 @@ function UsagePage() {
             className: 'mt-auto flex flex-col gap-3 pt-1',
             children: [
               jsx(Separator, {}),
-              jsxs('div', {
-                className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-quaternary)',
-                children: [
-                  jsx('div', {
-                    children: 'Windows are OpenCode\'s own; percentages are the same numbers the console shows ' +
-                      '(this endpoint rounds them to whole percents).'
-                  }),
-                  jsx('div', {
-                    children: 'Per-model spend and the Zen credit balance are not exposed to API keys, only to a ' +
-                      'logged-in console session, so use Console for those.'
-                  })
-                ]
+              jsx('div', {
+                className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
+                children: 'Windows are OpenCode\'s; percentages match the console, rounded whole. Spend and Zen balance need a logged-in Console, not an API key.'
               })
             ]
           })
@@ -1835,7 +1862,6 @@ export default {
 
     let usageGeneration = 0
     let modelsGeneration = 0
-
     refresh = async () => {
       const generation = ++usageGeneration
       $loading.set(true)

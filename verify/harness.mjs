@@ -1322,16 +1322,19 @@ async function testOpencodeUsage() {
   check('page shows catalog-priced dagger', /†/.test(pageOut.text), pageOut.text)
   check('page shows difference count', /1 of 7 prices differ/.test(pageOut.text), pageOut.text)
   check('footer names the model list as the source when the API answered',
-    /Prices, caps and ZDR from the OpenCode Go model list/.test(pageOut.text), pageOut.text)
+    /Prices, caps, ZDR: OpenCode Go list \+ live catalog\./.test(pageOut.text), pageOut.text)
   check('cap tooltip lists the per-plan monthly limits',
     pageOut.titles.includes('Monthly limit: Go $60 · Go Plus $180 · Go Teams $65'), JSON.stringify(pageOut.titles))
   check('page shows uncapped group header', /Also served by Go, no published cap/.test(pageOut.text), pageOut.text)
-  // `col-span-8` is a class the app never compiles (Tailwind scans the app's own
-  // sources, never plugin files), so the divider spans with an inline style.
+  // Each row is its own grid so it can carry a stripe. The divider is a plain
+  // sibling row, not a grid child, so it no longer needs a spanning style.
   const dividerEl = pageOut.els.find(e => e.props.children === 'Also served by Go, no published cap')
-  check('the uncapped divider spans all eight columns with an inline gridColumn',
-    Boolean(dividerEl) && Boolean(dividerEl.props.style) && dividerEl.props.style.gridColumn === '1 / -1',
+  const minWidthEl = pageOut.els.find(e => e.props.style && e.props.style.minWidth === '44rem')
+  check('the uncapped divider is a plain row, not a spanning grid child',
+    Boolean(dividerEl) && !(dividerEl.props.style && dividerEl.props.style.gridColumn),
     dividerEl && JSON.stringify(dividerEl.props))
+  check('all rows share a minimum width so stripes survive horizontal scroll',
+    Boolean(minWidthEl), JSON.stringify(pageOut.els.filter(e => e.props.style && e.props.style.gridTemplateColumns).length))
   check('page shows plan notes', /Contributor Program:/.test(pageOut.text), pageOut.text)
 
   // Layout (Part A)
@@ -1340,6 +1343,23 @@ async function testOpencodeUsage() {
   check('model name no longer truncates', !/truncate/.test(source))
   check('grid sits in an overflow-x-auto container', source.includes("'overflow-x-auto'"))
   check('every column has a header cell', /Model\s+Released\s+In\s+Out\s+Cache\s+Cap\s+≈ Req\/mo\s+ZDR/.test(pageOut.text), pageOut.text.slice(0, 700))
+
+  // Zebra striping: every row is a real grid with an inline quiet fill on odd
+  // rows only. Alternation across the whole list proves parity does not restart
+  // at the capped/uncapped divider.
+  const rowEls = pageOut.els.filter(e => e.props.style &&
+    e.props.style.borderBottom === '1px solid var(--ui-stroke-tertiary)')
+  check('alternating rows carry an inline stripe',
+    rowEls.length > 1 &&
+      rowEls.every((e, i) => Boolean(e.props.style.backgroundColor) === (i % 2 === 1)) &&
+      rowEls.every(e => !e.props.style.backgroundColor || e.props.style.backgroundColor === 'var(--ui-bg-quaternary)'),
+    JSON.stringify(rowEls.map(e => e.props.style.backgroundColor || null)))
+  check('the header reserves the window-control area for its buttons',
+    source.includes('paddingRight:') && source.includes('var(--window-controls-right') && source.includes('max(1.25rem'))
+  check('the footer prose is compressed to one line',
+    !source.includes('percentages are the same numbers the console shows') &&
+    !source.includes('Per-model spend and the Zen credit balance') &&
+    /Windows are OpenCode's; percentages match the console/.test(pageOut.text))
 
   // Released column: the registry date rendered on the viewer's clock (the day
   // before, west of UTC), and a dash that names the reason when the registry
@@ -1424,9 +1444,9 @@ async function testOpencodeUsage() {
     JSON.stringify(markEls.map(e => e.props.style)))
 
   // Legend (Defect 3): every mark a rendered model uses is explained on the page.
-  check('the legend explains the catalog dagger', /† priced from the live catalog, not yet in the docs/.test(pageOut.text), pageOut.text)
-  check('the legend explains the tiered double dagger', /‡ tiered pricing; hover the model name for the tiers/.test(pageOut.text), pageOut.text)
-  check('the legend explains the announced-cap star', /\* cap announced by OpenCode on X, not in the docs/.test(pageOut.text), pageOut.text)
+  check('the legend explains the catalog dagger', /† catalog price, not in docs/.test(pageOut.text), pageOut.text)
+  check('the legend explains the tiered double dagger', /‡ tiered; hover the name for tiers/.test(pageOut.text), pageOut.text)
+  check('the legend explains the announced-cap star', /\* cap from OpenCode on X, not in docs/.test(pageOut.text), pageOut.text)
 
   // Legend absence: a table with no dagger, no tier and no announced cap gets none.
   const plainPayload = {
@@ -1620,9 +1640,9 @@ async function testOpencodeUsage() {
     !/no published cap/.test(zdrOut.text), zdrOut.text.slice(0, 300))
   check('a filtered-out model takes its footnote and its legend line with it',
     /1 Deep Note:/.test(zdrOut.text) && !/GPT Note/.test(zdrOut.text) && !/Muse Note/.test(zdrOut.text)
-      && /\u2021 tiered pricing/.test(zdrOut.text)
-      && !/priced from the live catalog/.test(zdrOut.text)
-      && !/cap announced by OpenCode on X/.test(zdrOut.text),
+      && /‡ tiered; hover the name for tiers/.test(zdrOut.text)
+      && !/catalog price, not in docs/.test(zdrOut.text)
+      && !/cap from OpenCode on X, not in docs/.test(zdrOut.text),
     zdrOut.text.slice(0, 300))
 
   const emptyOut = render(ns.ModelsTable, { models: { ...modelsPayload, models: [] }, error: null })
