@@ -1,6 +1,6 @@
 # Usage Kit for Hermes Desktop (`usage-kit`)
 
-One unified native Hermes plugin package (`plugin.yaml` + FastAPI dashboard API + single-file desktop plugin) for [Hermes Agent](https://hermes-agent.nousresearch.com/docs) v1.0.4+.
+One unified native Hermes plugin package (`plugin.yaml` + FastAPI dashboard API + single-file desktop plugin) for [Hermes Agent](https://hermes-agent.nousresearch.com/docs) v1.0.4+. Combines **DeepSeek Rate** (`deepseek-rate`), **OpenCode Go Usage** (`opencode-usage`), and **Session Usage** (`session-usage`) into one package.
 
 No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`, and no custom updater. Everything installs and updates through Hermes's built-in plugin system.
 
@@ -8,9 +8,10 @@ No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`
 
 | Feature | Surface | What it does |
 | --- | --- | --- |
-| **DeepSeek peak-rate** | Status-bar chip | Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. Colors green/amber only while a DeepSeek model is active for the focused session; neutral otherwise. |
-| **OpenCode Go usage** | Status-bar chip + full page (`/usage-kit`) + palette commands | Live 5-hour, weekly, and monthly quota windows with usage-vs-elapsed gauges, pace projections, reset countdowns, multi-key credential-pool support (benched keys fold into one expandable line), a sortable/filterable models table (prices, caps, promotions, ZDR footnotes, release dates), and a **Settings** panel. Automatically hides its chip (with an explanation on the page) when no OpenCode Go key exists on the gateway. |
-| **Session usage** | Status-bar chip + hover popover | Shows the focused session's cost (exact billed spend when available, otherwise an incremental token estimate via the gateway's `models_dev_cache.json`, including DeepSeek 2× peak doubling), plus tokens, cache-hit rate, API calls, context fill, model release date, per-1M-token rates, and visible error reasons if polling fails. |
+| **DeepSeek Rate** (`deepseek-rate`) | Status-bar chip | Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. Colors green/amber only while a DeepSeek model is active for the focused session; neutral otherwise. |
+| **OpenCode Go Usage** (`opencode-usage`) | Status-bar chip + full page (`/usage-kit`) + palette commands | Live 5-hour, weekly, and monthly quota windows with usage-vs-elapsed gauges, pace projections, reset countdowns, multi-key credential-pool support (benched keys fold into one expandable line), a sortable/filterable models table (prices, caps, promotions, ZDR footnotes, release dates), and a **Settings** panel. Automatically hides its chip (with an explanation on the page) when no OpenCode Go key exists on the gateway. |
+| **Session Usage** (`session-usage`) | Status-bar chip + hover popover | Shows the focused session's cost (exact billed spend when available, otherwise an incremental token estimate via the gateway's `models_dev_cache.json`, including DeepSeek 2× peak doubling), plus tokens, cache-hit rate, API calls, context fill, model release date, per-1M-token rates, and visible error reasons if polling fails. |
+| **Deer mode** | Settings & command palette | Deer mode |
 
 ## Install
 
@@ -123,6 +124,8 @@ Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit:
   Either no turns have run yet, the local `models_dev_cache.json` has no entry/cost card for that model, or polling failed (the popover displays the exact reason).
 - **Why does a release date appear one day earlier west of UTC?**
   Registry dates (`YYYY-MM-DD`) are UTC calendar dates rendered at UTC midnight in your local timezone so they match when the release arrived on your clock.
+- **Does Deer mode apply to non-English UI languages?**
+  The Deer mode language overlay applies to English (`en`) only.
 
 ### What this plugin cannot do
 

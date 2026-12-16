@@ -65,12 +65,14 @@ jobs:
           ref: 3158e0779add50282a6fa69e16e4eb2a26a9a623
           sparse-checkout: apps/desktop
           path: hermes-agent
-      - name: Class audit (TZ=${{ matrix.tz }})
+      - name: Class audit and Deer overlay key check (TZ=${{ matrix.tz }})
         working-directory: verify
         env:
           TZ: ${{ matrix.tz }}
           DESKTOP_SRC: ${{ github.workspace }}/hermes-agent/apps/desktop/src
-        run: node class-audit.mjs --strict
+        run: |
+          node class-audit.mjs --strict
+          node deer-overlay-check.mjs
 
   react-tier:
     runs-on: ubuntu-latest

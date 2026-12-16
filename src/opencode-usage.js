@@ -1159,6 +1159,19 @@ function SettingsPanel({ settings, keys }) {
           }),
           jsx('span', { className: labelClass, children: 'Show gateway credential names' })
         ]
+      }),
+
+      jsxs('div', {
+        className: rowClass,
+        children: [
+          jsx(Switch, {
+            checked: settings.deerMode === true,
+            size: 'xs',
+            'aria-label': 'Deer mode',
+            onCheckedChange: next => save({ deerMode: next === true })
+          }),
+          jsx('span', { className: labelClass, children: 'Deer mode' })
+        ]
       })
     ]
   })
@@ -1413,6 +1426,7 @@ function UsageChip() {
     },
     children: [
       jsx(StatusDot, { tone: windows.length ? toneOf(worst) : 'muted' }),
+      settings.deerMode ? jsx(DeerGlyph, {}) : null,
       jsx('span', { children: 'Go' }),
       marker
         ? jsx('span', { className: 'text-(--ui-text-quaternary)', children: marker })
@@ -1437,6 +1451,7 @@ function registerOpencodeUsage(ctx) {
     const clean = sanitizeSettings(next)
     $settings.set(clean)
     if (ctx.storage && typeof ctx.storage.set === 'function') ctx.storage.set(SETTINGS_KEY, clean)
+    syncDeerMode(ctx, clean.deerMode)
     armRefreshTimer()
   }
 
@@ -1531,7 +1546,10 @@ function registerOpencodeUsage(ctx) {
       data: {
         id: 'usageKit.open',
         label: 'Usage Kit: Open usage & settings',
-        keywords: ['usage', 'kit', 'opencode', 'go', 'deepseek', 'session', 'quota', 'limits', 'settings'],
+        keywords: [
+          'usage', 'kit', 'opencode', 'go', 'deepseek', 'session', 'quota', 'limits', 'settings',
+          'DeepSeek Rate', 'deepseek-rate', 'OpenCode Go Usage', 'opencode-usage', 'Session Usage', 'session-usage'
+        ],
         run: () => host.navigate(ROUTE)
       }
     },
@@ -1541,12 +1559,25 @@ function registerOpencodeUsage(ctx) {
       data: {
         id: 'usageKit.refresh',
         label: 'Usage Kit: Refresh OpenCode Go usage now',
-        keywords: ['usage', 'kit', 'opencode', 'go', 'refresh', 'quota'],
+        keywords: [
+          'usage', 'kit', 'opencode', 'go', 'refresh', 'quota',
+          'OpenCode Go Usage', 'opencode-usage', 'DeepSeek Rate', 'deepseek-rate', 'Session Usage', 'session-usage'
+        ],
         run: () => {
           void fetchMeta(ctx)
           void refresh()
           void refreshModels(true)
         }
+      }
+    },
+    {
+      id: 'deer-mode',
+      area: PALETTE_AREA,
+      data: {
+        id: 'usageKit.deerMode',
+        label: 'Deer mode',
+        keywords: ['deer', 'deer mode', 'subagent', 'subagents', 'usage', 'kit'],
+        run: () => applySettings({ ...$settings.get(), deerMode: !$settings.get().deerMode })
       }
     }
   ]

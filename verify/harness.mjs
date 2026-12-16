@@ -237,13 +237,20 @@ function captureCtx({ restHandler, initialStorage = {} } = {}) {
   const opened = []
   const copied = []
   const restCalls = []
+  const localeRegistrations = []
+  const localeDisposals = []
+  const contribDisposals = []
   const store = new Map(Object.entries(initialStorage))
   const storageGets = []
   const ctx = {
     source: 'plugin:usage-kit',
     register: c => {
       contributions.push(c)
-      return () => {}
+      return () => {
+        contribDisposals.push(c.id)
+        const idx = contributions.indexOf(c)
+        if (idx >= 0) contributions.splice(idx, 1)
+      }
     },
     registerMany: cs => {
       cs.forEach(c => contributions.push(c))
@@ -272,14 +279,27 @@ function captureCtx({ restHandler, initialStorage = {} } = {}) {
       set: (k, v) => { store.set(k, v) },
       remove: k => { store.delete(k) }
     },
-    i18n: {}
+    i18n: {
+      registerAppLocale: (id, reg) => {
+        const entry = { id, reg, active: true }
+        localeRegistrations.push(entry)
+        return () => {
+          if (entry.active) {
+            entry.active = false
+            localeDisposals.push(id)
+          }
+        }
+      }
+    }
   }
-  // Track explicit fallback calls via wrapper without arguments.length arrow trap
   ctx.storage.get = function (k, f) {
     storageGets.push({ key: k, hasFallback: arguments.length >= 2 })
     return store.has(k) ? store.get(k) : f
   }
-  return { ctx, contributions, disposers, opened, copied, restCalls, store, storageGets }
+  return {
+    ctx, contributions, disposers, opened, copied, restCalls, store, storageGets,
+    localeRegistrations, localeDisposals, contribDisposals
+  }
 }
 
 // ---- timer capture ----------------------------------------------------------
@@ -839,6 +859,132 @@ async function testOpencodeUsageAndSettingsAndUpdateNudge() {
   }
 }
 
+async function testDeerMode() {
+  resetHostState()
+  stubTimers()
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const { mod, ns } = await loadPlugin()
+    const { DEER_OVERLAY, DEER_KEYS } = ns
+    check('deer: DEER_OVERLAY and DEER_KEYS exported (47 keys)',
+      Boolean(DEER_OVERLAY) && Array.isArray(DEER_KEYS) && DEER_KEYS.length === 47,
+      String(DEER_KEYS && DEER_KEYS.length))
+
+    // Plural & specific wording assertions
+    check('deer: steerPlaceholder -> Nudge this deer', DEER_OVERLAY.agents.steerPlaceholder === 'Nudge this deer')
+    check('deer: emptyTitle -> No deers out grazing', DEER_OVERLAY.agents.emptyTitle === 'No deers out grazing')
+    check('deer: srAllTasksDoneAdvanced -> the herd is home', DEER_OVERLAY.sidebar.row.srAllTasksDoneAdvanced === 'the herd is home')
+    check('deer: subpages.advancedDelegation -> Deers', DEER_OVERLAY.settings.subpages.advancedDelegation === 'Deers')
+    check('deer: statusStack.subagent -> Deer', DEER_OVERLAY.statusStack.subagent === 'Deer')
+    check('deer: statusStack.subagents singular/plural',
+      DEER_OVERLAY.statusStack.subagents(1) === '1 Deer' && DEER_OVERLAY.statusStack.subagents(3) === '3 Deers')
+    check('deer: statusbar.subagents singular/plural',
+      DEER_OVERLAY.shell.statusbar.subagents(1) === '1 deer' && DEER_OVERLAY.shell.statusbar.subagents(3) === '3 deers')
+    check('deer: popoverDelegatingAdvanced singular/plural',
+      DEER_OVERLAY.sidebar.row.popoverDelegatingAdvanced(1) === '1 deer out grazing' &&
+      DEER_OVERLAY.sidebar.row.popoverDelegatingAdvanced(3) === '3 deers out grazing')
+    check('deer: popoverWorkingAdvanced singular/plural',
+      DEER_OVERLAY.sidebar.row.popoverWorkingAdvanced(1) === 'Writing reply · 1 deer out grazing' &&
+      DEER_OVERLAY.sidebar.row.popoverWorkingAdvanced(2) === 'Writing reply · 2 deers out grazing')
+
+    const now = Date.UTC(2026, 9, 15, 12, 0)
+    Date.now = () => now
+    const cap = captureCtx({
+      restHandler: async p => {
+        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
+        if (p === '/opencode/usage') return makeSnapshot(now)
+        if (p === '/opencode/models') return makeModelsPayload(now)
+        return { ok: true }
+      }
+    })
+    mod.register(cap.ctx)
+    await settle()
+
+    // Old plugin names searchable in palette keywords
+    const openCmd = cap.contributions.find(c => c.id === 'open')
+    const kws = openCmd?.data?.keywords || []
+    for (const oldName of ['DeepSeek Rate', 'deepseek-rate', 'OpenCode Go Usage', 'opencode-usage', 'Session Usage', 'session-usage']) {
+      check('searchability: palette keywords include ' + oldName, kws.includes(oldName))
+    }
+
+    // Deer mode starts OFF: no locale overlay, no deer-delegation row, no deer glyph on any chip
+    check('deer: off by default (no overlay registered)', cap.localeRegistrations.length === 0)
+    check('deer: off by default (no deer-delegation palette entry)', !cap.contributions.some(c => c.id === 'deer-delegation'))
+
+    const dsChip = cap.contributions.find(c => c.id === 'deepseek-chip')
+    const sessChip = cap.contributions.find(c => c.id === 'session-chip')
+    const ocChip = cap.contributions.find(c => c.id === 'opencode-chip')
+    const pageContrib = cap.contributions.find(c => c.id === 'page')
+
+    const hasDeerSvg = out => out.els.some(e => e.tag === 'svg' && e.props['data-deer-glyph'] === 'true')
+    const dsOff = render(dsChip.render)
+    const sessOff = render(sessChip.render)
+    const ocOff = render(ocChip.render)
+    check('deer: chips have NO deer glyph when off', !hasDeerSvg(dsOff) && !hasDeerSvg(sessOff) && !hasDeerSvg(ocOff))
+
+    // Settings switch labelled "Deer mode" with no extra hint/description
+    const pageOff = render(pageContrib.render)
+    const deerSwitch = primOf(pageOff, 'Switch').find(p => p.props['aria-label'] === 'Deer mode')
+    check('deer: Settings switch labelled Deer mode exists', Boolean(deerSwitch))
+
+    // Toggle ON via Settings switch -> registers en overlay + deer-delegation palette row + persists
+    deerSwitch.props.onCheckedChange(true)
+    check('deer: toggling on registers en overlay with DEER_OVERLAY',
+      cap.localeRegistrations.length === 1 &&
+      cap.localeRegistrations[0].id === 'en' &&
+      cap.localeRegistrations[0].reg.translations === DEER_OVERLAY &&
+      cap.localeRegistrations[0].active === true)
+    check('deer: toggling on persists deerMode: true in storage', cap.store.get('settings_v2')?.deerMode === true)
+
+    const deerDeleg = cap.contributions.find(c => c.id === 'deer-delegation')
+    check('deer: toggling on registers Deers delegation palette entry with subagent keywords',
+      Boolean(deerDeleg) &&
+      deerDeleg.data.label === 'Deers' &&
+      deerDeleg.data.keywords.includes('subagent') &&
+      deerDeleg.data.keywords.includes('delegation'))
+    deerDeleg.data.run()
+    check('deer: Deers palette entry navigates to Settings > Model > delegation',
+      sdk.navigations.includes('/settings?tab=config:model&page=delegation'))
+
+    // All three chips now render the DeerGlyph SVG, with UNCHANGED hook counts
+    const dsOn = render(dsChip.render)
+    const sessOn = render(sessChip.render)
+    const ocOn = render(ocChip.render)
+    check('deer: all three chips render deer SVG glyph when on', hasDeerSvg(dsOn) && hasDeerSvg(sessOn) && hasDeerSvg(ocOn))
+    check('deer: chip hook counts stable across toggle',
+      dsOn.hooks === dsOff.hooks && sessOn.hooks === sessOff.hooks && ocOn.hooks === ocOff.hooks)
+
+    // Toggle OFF via command palette entry "Deer mode" -> calls disposers and removes glyphs
+    const deerPaletteCmd = cap.contributions.find(c => c.id === 'deer-mode')
+    check('deer: command palette toggle entry exists with required keywords',
+      Boolean(deerPaletteCmd) &&
+      deerPaletteCmd.data.label === 'Deer mode' &&
+      deerPaletteCmd.data.keywords.includes('deer') &&
+      deerPaletteCmd.data.keywords.includes('subagent'))
+    deerPaletteCmd.data.run()
+    check('deer: toggling off disposes locale overlay', cap.localeDisposals.length === 1 && cap.localeRegistrations[0].active === false)
+    check('deer: toggling off disposes Deers palette entry', cap.contribDisposals.includes('deer-delegation'))
+    check('deer: toggling off removes deer glyphs', !hasDeerSvg(render(dsChip.render)) && !hasDeerSvg(render(sessChip.render)) && !hasDeerSvg(render(ocChip.render)))
+
+    // Survives restart: registering fresh with deerMode: true in storage immediately activates overlay
+    cap.disposers.forEach(d => d())
+    const restartCap = captureCtx({
+      initialStorage: { settings_v2: { deerMode: true }, migrated_v1: true },
+      restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : { ok: true })
+    })
+    mod.register(restartCap.ctx)
+    await settle()
+    check('deer: survives restart when stored true', restartCap.localeRegistrations.length === 1 && restartCap.localeRegistrations[0].active === true)
+    restartCap.disposers.forEach(d => d())
+    check('deer: plugin dispose cleans up active locale overlay', restartCap.localeDisposals.length === 1)
+  } finally {
+    Date.now = realNow
+    console.error = origErr
+    restoreTimers()
+  }
+}
+
 async function proveOracle() {
   const mutant = await import('./mutant.js')
   sdk.host.state.model.set('')
@@ -856,6 +1002,7 @@ await testStaticAndLoaderContract()
 await testDeepseekRate()
 await testSessionUsage()
 await testOpencodeUsageAndSettingsAndUpdateNudge()
+await testDeerMode()
 await proveOracle()
 
 console.log('\n' + passes + ' passed, ' + fails + ' failed')

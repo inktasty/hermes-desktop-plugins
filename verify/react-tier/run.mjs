@@ -156,6 +156,7 @@ async function mountAndTest(label, entryId, test, opts = {}) {
       onDispose: fn => disposers.push(fn),
       rest,
       os: { openExternal: async () => true, writeClipboard: async () => true },
+      i18n: { registerAppLocale: () => () => {} },
       storage: {
         get: (k, f) => (store.has(k) ? store.get(k) : f),
         set: (k, v) => { store.set(k, v) },
@@ -367,6 +368,7 @@ async function testRestoredModels(label, fetchedAt, shouldRefresh, failRefresh =
       onDispose: fn => disposers.push(fn),
       rest,
       os: { openExternal: async () => true, writeClipboard: async () => true },
+      i18n: { registerAppLocale: () => () => {} },
       storage: { get: (key, fallback) => (key === 'models_v3' ? cached : fallback), set() {} }
     }))
     await settle(() => root.render(createElement(entries.find(e => e.id === 'page').render)))

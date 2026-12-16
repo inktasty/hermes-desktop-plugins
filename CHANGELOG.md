@@ -13,6 +13,7 @@ All notable changes to Usage Kit (`inktasty/hermes-desktop-plugins`) are documen
 - **Remote-app update nudge:** compares the desktop file's version against `/meta` and displays an unobtrusive update line on the page and in chip tooltips with **Open Plugins** and **Copy repo** actions (or a gateway update hint if the gateway half is older).
 - **Modular desktop source pipeline (`src/` + `tools/build-desktop.mjs`):** clean split into `shared.js`, `deepseek-rate.js`, `session-usage.js`, `opencode-usage.js`, and `index.js`, compiled into a single `desktop/plugin.js` with `--check` drift verification in CI.
 - **Offline browser preview (`verify/preview.html`):** renders the real `desktop/plugin.js` in light and dark themes across normal, update-available, error, no-key, and session-popover states.
+- **Deer mode**
 
 ### Fixed
 - **All-benched credential pool fallback:** when every OpenCode Go key in the pool is benched, key `0` (highest priority) is now selected as the active fallback instead of the last key.

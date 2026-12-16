@@ -126,6 +126,7 @@ function RateChip() {
     children: jsxs('span', {
       className: 'inline-flex h-full cursor-default items-center gap-1.5 px-1.5 text-[0.6875rem]',
       children: [
+        settings.deerMode ? jsx(DeerGlyph, {}) : null,
         jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'DeepSeek' }),
         jsx(Badge, {
           variant: deepseekActive ? (rate.peak ? 'warn' : 'success') : NEUTRAL_VARIANT,

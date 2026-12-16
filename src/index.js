@@ -14,6 +14,10 @@ export default {
       ? ctx.storage.get(SETTINGS_KEY, null)
       : null
     $settings.set(sanitizeSettings(storedSettings))
+    syncDeerMode(ctx, $settings.get().deerMode)
+    if (typeof ctx.onDispose === 'function') {
+      ctx.onDispose(() => syncDeerMode(ctx, false))
+    }
 
     void fetchMeta(ctx)
     const contributions = [

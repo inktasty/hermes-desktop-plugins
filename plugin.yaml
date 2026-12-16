@@ -1,6 +1,6 @@
 name: usage-kit
 version: 2.0.0
-description: DeepSeek peak-rate chip, OpenCode Go usage page and chip, and session-usage cost chip for Hermes Desktop.
+description: Usage Kit (DeepSeek Rate / deepseek-rate, OpenCode Go Usage / opencode-usage, Session Usage / session-usage) — peak-rate chip, OpenCode Go quota page, and session cost chip for Hermes Desktop.
 author: inktasty
 license: MIT
 homepage: https://github.com/inktasty/hermes-desktop-plugins

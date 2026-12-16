@@ -356,6 +356,10 @@
     })
 
     const store = new Map()
+    if (mode === 'deer') {
+      store.set('settings_v2', { deerMode: true })
+      store.set('migrated_v1', true)
+    }
     const entries = []
     const ctx = {
       source: 'plugin:usage-kit',
@@ -363,6 +367,7 @@
       registerMany: cs => { entries.push(...cs); return () => {} },
       onDispose: () => {},
       onEvent: () => () => {},
+      i18n: { registerAppLocale: () => () => {} },
       os: { openExternal: async () => true, writeClipboard: async () => true },
       storage: {
         get: (k, f) => (store.has(k) ? store.get(k) : f),

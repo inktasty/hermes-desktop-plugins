@@ -1,10 +1,12 @@
-import { atom, host } from '@hermes/plugin-sdk'
+import { atom, host, PALETTE_AREA } from '@hermes/plugin-sdk'
+import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'usage-kit'
 const VERSION = '__USAGE_KIT_VERSION__'
 const REPO = 'inktasty/hermes-desktop-plugins'
 const ROUTE = '/usage-kit'
 const PLUGINS_ROUTE = '/capabilities?tab=plugins'
+const DELEGATION_SETTINGS_ROUTE = '/settings?tab=config:model&page=delegation'
 
 // Live host atoms resolved ONCE at module load so every component calls
 // useValue() unconditionally on every render (prevents React #310).
@@ -208,6 +210,7 @@ const DEFAULT_SETTINGS = {
   enableDeepseek: true,
   enableOpencode: true,
   enableSession: true,
+  deerMode: false,
   chipSource: 'auto',
   chipLabel: true,
   refreshSec: Math.round(POLL_MS / 1000),
@@ -228,6 +231,7 @@ export function sanitizeSettings(raw) {
   out.enableDeepseek = out.enableDeepseek !== false
   out.enableOpencode = out.enableOpencode !== false
   out.enableSession = out.enableSession !== false
+  out.deerMode = out.deerMode === true
   const source = String(out.chipSource)
   if (source !== 'auto' && source !== 'combined' && !/^key:[1-9][0-9]*$/.test(source)) {
     out.chipSource = DEFAULT_SETTINGS.chipSource
@@ -237,6 +241,67 @@ export function sanitizeSettings(raw) {
   out.chipLabel = out.chipLabel !== false
   out.showRawNames = out.showRawNames === true
   return out
+}
+
+// ---- Deer mode native language overlay + glyph -----------------------------
+
+let disposeDeerLocale = null
+let disposeDeerPalette = null
+
+function syncDeerMode(ctx, enabled) {
+  if (enabled) {
+    if (!disposeDeerLocale && ctx && ctx.i18n && typeof ctx.i18n.registerAppLocale === 'function') {
+      const stop = ctx.i18n.registerAppLocale('en', { translations: DEER_OVERLAY })
+      disposeDeerLocale = typeof stop === 'function' ? stop : null
+    }
+    if (!disposeDeerPalette && ctx && typeof ctx.register === 'function') {
+      const stop = ctx.register({
+        id: 'deer-delegation',
+        area: PALETTE_AREA,
+        data: {
+          id: 'usageKit.deersSettings',
+          label: 'Deers',
+          keywords: ['subagent', 'subagents', 'sub-agent', 'delegation', 'deer', 'deers'],
+          run: () => host.navigate(DELEGATION_SETTINGS_ROUTE)
+        }
+      })
+      disposeDeerPalette = typeof stop === 'function' ? stop : null
+    }
+    return
+  }
+  if (typeof disposeDeerLocale === 'function') {
+    const stop = disposeDeerLocale
+    disposeDeerLocale = null
+    stop()
+  }
+  if (typeof disposeDeerPalette === 'function') {
+    const stop = disposeDeerPalette
+    disposeDeerPalette = null
+    stop()
+  }
+}
+
+function DeerGlyph() {
+  return jsxs('svg', {
+    width: 12,
+    height: 12,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true',
+    'data-deer-glyph': 'true',
+    style: { flexShrink: 0, display: 'inline-block' },
+    children: [
+      jsx('path', { d: 'M6 6.5 L4.5 3.5 L3 2.5 M4.5 3.5 L5.5 2' }),
+      jsx('path', { d: 'M10 6.5 L11.5 3.5 L13 2.5 M11.5 3.5 L10.5 2' }),
+      jsx('path', { d: 'M5.5 7 L3.5 6.2 L4.5 8' }),
+      jsx('path', { d: 'M10.5 7 L12.5 6.2 L11.5 8' }),
+      jsx('path', { d: 'M5.5 7 L10.5 7 L10 11.5 L8 14 L6 11.5 Z' })
+    ]
+  })
 }
 
 function readLegacyKey(oldPluginId, key) {

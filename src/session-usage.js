@@ -454,7 +454,7 @@ function registerSessionUsage(ctx) {
       children: [
         jsx(PopoverTrigger, {
           asChild: true,
-          children: jsx('button', {
+          children: jsxs('button', {
             className: cn(
               'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] font-mono transition-colors',
               cost
@@ -470,7 +470,10 @@ function registerSessionUsage(ctx) {
             onClick: () => {
               void fetchOnce()
             },
-            children: display
+            children: [
+              settings.deerMode ? jsx(DeerGlyph, {}) : null,
+              display
+            ]
           })
         }),
         jsx(PopoverContent, {

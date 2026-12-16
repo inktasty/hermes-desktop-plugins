@@ -21,6 +21,7 @@ const MANIFEST_YAML = path.join(ROOT, 'plugin.yaml')
 const DASHBOARD_MANIFEST = path.join(ROOT, 'dashboard', 'manifest.json')
 
 const SOURCES = [
+  'deer-overlay.js',
   'shared.js',
   'deepseek-rate.js',
   'session-usage.js',
