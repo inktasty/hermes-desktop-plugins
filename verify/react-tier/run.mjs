@@ -62,12 +62,25 @@ function check(name, cond, detail = '') {
 const reactWarnings = []
 const origConsoleError = console.error
 const origConsoleWarn = console.warn
+// Only the failure paths these tests deliberately trigger are ignored; any new
+// plugin error still reaches the zero-warnings gate.
+const EXPECTED_PLUGIN_LOG_PREFIXES = [
+  '[usage-kit:deepseek-rate] session model poll failed: ',
+  '[usage-kit] session usage request failed: ',
+  '[usage-kit] price request failed: ',
+  '[usage-kit] models request failed: ',
+  '[usage-kit] usage request failed: ',
+  '[usage-kit] meta check failed: '
+]
 function inspectLog(kind, args) {
   const text = args.map(a => String(a)).join(' ')
   if (text.startsWith('[plugins] usage-kit loaded v')) return
-  if (text.startsWith('[usage-kit')) return
+  if (EXPECTED_PLUGIN_LOG_PREFIXES.some(prefix => text.startsWith(prefix))) return
   reactWarnings.push(kind + ': ' + text)
 }
+inspectLog('error', ['[usage-kit] unexpected failure'])
+check('react-tier console filter keeps unknown plugin errors', reactWarnings.length === 1, reactWarnings.join(' | '))
+reactWarnings.length = 0
 console.error = (...args) => inspectLog('error', args)
 console.warn = (...args) => inspectLog('warn', args)
 
