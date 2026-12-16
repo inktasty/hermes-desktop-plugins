@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -503,6 +504,135 @@ class DashboardModuleTests(unittest.TestCase):
         self.assertEqual((record["input"], record["output"], record["cache_read"]), (0.5, 2.0, 0.05))
         self.assertEqual(record["price_source"], "catalog")
         self.assertIsNone(record["monthly_usd"])
+
+    # -- review: bounded aware model requests ------------------------------
+
+    def test_models_sources_fetched_concurrently(self):
+        barrier = Barrier(3)
+        endpoint_payload = json.dumps({"object": "list", "data": [self.ENDPOINT_ITEM]}).encode()
+        catalog_payload = json.dumps({
+            "opencode-go": {"models": {"foo-1.5": {"name": "Foo", "cost": {"input": 0.5, "output": 2.0}}}}
+        }).encode()
+        docs_markdown = "| **Go** | **$10/month** | x |\n"
+
+        def fake_http_get(url, headers=None, timeout=None):
+            barrier.wait(timeout=2)
+            if url.endswith("/models"):
+                return endpoint_payload, None
+            if "api.json" in url:
+                return catalog_payload, '"etag"'
+            return docs_markdown, None
+
+        with patch.object(self.models, "http_get", side_effect=fake_http_get), \
+             patch.object(self.models, "gateway_key", return_value=""):
+            started = time.monotonic()
+            payload = self.models.get_models_payload()
+            elapsed = time.monotonic() - started
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["stale"])
+        self.assertLess(elapsed, 1.5)
+
+    def test_models_slow_source_keeps_table(self):
+        catalog = {"demo-model": {"name": "Demo", "input": 0.5, "output": 2.0, "cache_read": 0.05, "context": 1}}
+
+        def slow_api():
+            time.sleep(0.35)
+            raise RuntimeError("slow api")
+
+        with patch.object(self.models, "api_models", side_effect=slow_api), \
+             patch.object(self.models, "fetch_docs", return_value=""), \
+             patch.object(self.models, "fetch_catalog", return_value=(catalog, 0.0, None)), \
+             patch.object(self.models, "MODELS_BUDGET_S", 0.05):
+            started = time.monotonic()
+            payload = self.models.get_models_payload()
+            elapsed = time.monotonic() - started
+        self.assertTrue(payload["ok"])
+        self.assertEqual([m["id"] for m in payload["models"]], ["demo-model"])
+        self.assertLess(elapsed, 0.3)
+
+    def test_models_stale_cache_served_when_sources_timeout(self):
+        cache_path = self.models.payload_cache_path()
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps({
+            "ok": True, "stale": False, "models": [{"id": "cached-model", "name": "Cached"}],
+        }), encoding="utf-8")
+
+        def slow(*_args, **_kwargs):
+            time.sleep(0.35)
+            raise RuntimeError("slow")
+
+        with patch.object(self.models, "api_models", side_effect=slow), \
+             patch.object(self.models, "fetch_docs", side_effect=slow), \
+             patch.object(self.models, "fetch_catalog", side_effect=slow), \
+             patch.object(self.models, "MODELS_BUDGET_S", 0.05):
+            started = time.monotonic()
+            payload = self.models.get_models_payload()
+            elapsed = time.monotonic() - started
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["models"][0]["id"], "cached-model")
+        self.assertLess(elapsed, 0.3)
+
+    def test_models_to_source_budgets_bounded(self):
+        self.assertLessEqual(self.models.MODELS_BUDGET_S, 20.0)
+        self.assertLessEqual(self.models.HTTP_TIMEOUT * 2, self.models.MODELS_BUDGET_S)
+        self.assertLess(self.models.CATALOG_TIMEOUT, self.models.MODELS_BUDGET_S)
+        self.assertLess(self.models.MODELS_BUDGET_S, 25.0)
+
+    def test_usage_budget_and_stale_cache(self):
+        self.assertLess(self.usage.PROBE_BUDGET_S, 25.0)
+        self.assertLessEqual(self.usage.TIMEOUT * 2, self.usage.PROBE_BUDGET_S)
+        self.assertLessEqual(self.usage.MAX_CONCURRENT_PROBES, 5)
+        cache_path = self.usage.usage_cache_path()
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps({
+            "ok": True,
+            "stale": False,
+            "keys": [{"index": 0, "ordinal": 1, "label": "Key 1", "windows": {"rolling": {"used_percent": 25.0}}}],
+            "works": {},
+            "windows": {"rolling": {"used_percent": 25.0}},
+        }), encoding="utf-8")
+
+        rows = [dict(index=0, label="Synthetic", priority=0, source="manual", pool_status=None, key="test-key")]
+        with patch.object(self.usage, "collect_entries", return_value=rows), \
+             patch.object(self.usage, "heartbeat"), \
+             patch.object(self.usage.urllib.request, "urlopen", side_effect=TimeoutError("slow")):
+            result = self.usage.get_usage_snapshot()
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["windows"]["rolling"]["used_percent"], 25.0)
+
+    def test_price_lookup_read_error_hides_filesystem_path(self):
+        (self.home / "models_dev_cache.json").mkdir()
+        result = self.price.lookup_price("synthetic-model", "opencode-go")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "cannot read registry cache")
+        self.assertNotIn(str(self.home), result["error"])
+
+    def test_shared_bench_rule_marks_rate_limited_and_dead(self):
+        now = dt.datetime(2026, 10, 11, 12, 0, tzinfo=dt.timezone.utc)
+        self.assertTrue(self.usage.bench_info({"pool_status": "rate_limited"}, now)[0])
+        self.assertTrue(self.usage.bench_info({"pool_status": "dead"}, now)[0])
+        self.assertIn("dead", self.usage.BENCHED_STATUSES)
+        auth = self.home / "auth.json"
+        auth.write_text(json.dumps({
+            "credential_pool": {
+                "opencode-go": [
+                    {"access_token": "rateA", "priority": 0, "last_status": "rate_limited"},
+                    {"access_token": "liveB", "priority": 1, "last_status": "ok"},
+                ]
+            }
+        }), encoding="utf-8")
+        self.assertEqual(self.models.gateway_key(), "liveB")
+        auth.write_text(json.dumps({
+            "credential_pool": {
+                "opencode-go": [
+                    {"access_token": "deadA", "priority": 0, "last_status": "dead"},
+                    {"access_token": "liveB", "priority": 1, "last_status": "ok"},
+                ]
+            }
+        }), encoding="utf-8")
+        self.assertEqual(self.models.gateway_key(), "liveB")
 
 
 if __name__ == "__main__":

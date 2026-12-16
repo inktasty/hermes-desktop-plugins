@@ -13,10 +13,13 @@ as EITHER a cost card or a release date resolved. Never returns credentials.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sys
 from pathlib import Path
+
+LOG = logging.getLogger(__name__)
 
 # Preference when the session's model is served by several catalog providers.
 PROVIDER_PREFERENCE = ("opencode-go", "opencode-zen", "opencode", "openrouter", "deepseek", "nous")
@@ -168,7 +171,8 @@ def lookup_price(model: str = "", provider: str = "") -> dict:
     try:
         cache = json.loads(cache_file.read_text(encoding="utf-8-sig", errors="replace"))
     except (OSError, ValueError) as exc:
-        return {"ok": False, "error": f"cannot read registry cache: {exc}"}
+        LOG.error("cannot read registry cache %s: %s", cache_file, exc)
+        return {"ok": False, "error": "cannot read registry cache"}
 
     rates, released, used = resolve_lookup(cache, provider, model)
     if not rates and released is None:

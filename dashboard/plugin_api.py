@@ -12,12 +12,15 @@ No API key or secret is ever included in any response.
 from __future__ import annotations
 
 import importlib.util
+import logging
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query
+
+LOG = logging.getLogger(__name__)
 
 _DASHBOARD_DIR = Path(__file__).resolve().parent
 _PACKAGE_DIR = _DASHBOARD_DIR.parent
@@ -43,7 +46,11 @@ def _load_sibling(stem: str):
         raise ImportError(f"cannot load sibling module {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(mod_name, None)
+        raise
     return module
 
 
@@ -93,13 +100,20 @@ def get_meta() -> dict[str, Any]:
     }
 
 
+def _route_failure(route: str, exc: Exception) -> dict[str, Any]:
+    """Log the detail server-side and return a plain, path-free error."""
+    LOG.error("usage-kit %s failed: %s", route, exc)
+    reason = "could not read local data" if isinstance(exc, OSError) else "unexpected server error"
+    return {"ok": False, "error": reason}
+
+
 @router.get("/opencode/usage")
 def get_opencode_usage() -> dict[str, Any]:
     """Return the current OpenCode Go quota snapshot across all configured keys."""
     try:
         return opencode_go_usage.get_usage_snapshot()
     except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return _route_failure("opencode/usage", exc)
 
 
 @router.get("/opencode/models")
@@ -108,7 +122,7 @@ def get_opencode_models() -> dict[str, Any]:
     try:
         return opencode_go_models.get_models_payload()
     except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return _route_failure("opencode/models", exc)
 
 
 @router.get("/price")
@@ -120,4 +134,4 @@ def get_model_price(
     try:
         return model_price_lookup.lookup_price(model=model, provider=provider)
     except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return _route_failure("price", exc)

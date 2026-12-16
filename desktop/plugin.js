@@ -377,7 +377,7 @@ const $metaError = atom(null)
 
 async function fetchMeta(ctx) {
   try {
-    const data = await restGet(ctx, '/meta')
+    const data = await restGet(ctx, '/meta', { timeoutMs: 20000 })
     if (data.ok === false) {
       $metaError.set(String(data.error || 'meta check failed'))
       return null
@@ -1050,7 +1050,7 @@ function registerSessionUsage(ctx) {
     if (pendingRates.has(key)) return pendingRates.get(key)
     const pending = (async () => {
       try {
-        const parsed = await restGet(ctx, buildPricePath(want, providerId))
+        const parsed = await restGet(ctx, buildPricePath(want, providerId), { timeoutMs: 30000 })
         if (parsed.ok === false) {
           const message = typeof parsed.error === 'string' && parsed.error.replace(/\s+/g, ' ').trim()
           throw new Error(message || 'Pricing lookup failed')
@@ -2668,7 +2668,7 @@ function registerOpencodeUsage(ctx) {
     const generation = ++usageGeneration
     $loading.set(true)
     try {
-      const snap = await restGet(ctx, '/opencode/usage')
+      const snap = await restGet(ctx, '/opencode/usage', { timeoutMs: 30000 })
       if (generation !== usageGeneration) return
       if (snap.ok === false) {
         $error.set(String(snap.error || 'usage endpoint returned no data'))
@@ -2689,7 +2689,7 @@ function registerOpencodeUsage(ctx) {
     const generation = ++modelsGeneration
     $modelsLoading.set(true)
     try {
-      const payload = await restGet(ctx, '/opencode/models')
+      const payload = await restGet(ctx, '/opencode/models', { timeoutMs: 45000 })
       if (generation !== modelsGeneration) return
       if (payload.ok === false) {
         $modelsError.set(String(payload.error || 'models endpoint returned no data'))

@@ -1468,7 +1468,7 @@ function registerOpencodeUsage(ctx) {
     const generation = ++usageGeneration
     $loading.set(true)
     try {
-      const snap = await restGet(ctx, '/opencode/usage')
+      const snap = await restGet(ctx, '/opencode/usage', { timeoutMs: 30000 })
       if (generation !== usageGeneration) return
       if (snap.ok === false) {
         $error.set(String(snap.error || 'usage endpoint returned no data'))
@@ -1489,7 +1489,7 @@ function registerOpencodeUsage(ctx) {
     const generation = ++modelsGeneration
     $modelsLoading.set(true)
     try {
-      const payload = await restGet(ctx, '/opencode/models')
+      const payload = await restGet(ctx, '/opencode/models', { timeoutMs: 45000 })
       if (generation !== modelsGeneration) return
       if (payload.ok === false) {
         $modelsError.set(String(payload.error || 'models endpoint returned no data'))

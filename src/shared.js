@@ -183,7 +183,7 @@ const $metaError = atom(null)
 
 async function fetchMeta(ctx) {
   try {
-    const data = await restGet(ctx, '/meta')
+    const data = await restGet(ctx, '/meta', { timeoutMs: 20000 })
     if (data.ok === false) {
       $metaError.set(String(data.error || 'meta check failed'))
       return null

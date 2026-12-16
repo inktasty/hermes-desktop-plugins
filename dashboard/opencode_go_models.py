@@ -21,14 +21,19 @@ Never returns credentials. Always returns a structured dict, even on partial fai
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
+import logging
 import os
 import re
 import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait as futures_wait
 from pathlib import Path
+
+LOG = logging.getLogger(__name__)
 
 DEFAULT_GO_BASE = "https://opencode.ai/inference/go/v1"
 BASE_ENV = "OPENCODE_GO_MODELS_BASE_URL"
@@ -36,8 +41,36 @@ DOCS_URL = "https://opencode.ai/v2/docs/console/go"
 DOCS_ACCEPT = "text/markdown, text/plain;q=0.9, */*;q=0.8"
 CATALOG_URL = "https://models.opencode.ai/api.json"
 CATALOG_TTL_S = 12 * 3600
-HTTP_TIMEOUT = 25
+HTTP_TIMEOUT = 8
+CATALOG_TIMEOUT = 12
+MODELS_BUDGET_S = 20.0
 USER_AGENT = "hermes-desktop-plugin/2.0 (+https://hermes-agent.nousresearch.com)"
+
+
+def _shared_bench():
+    """Load the shared bench-rule helper under the same remount prefix."""
+    stem = "_opencode_go_models"
+    prefix = __name__[:-len(stem)] if __name__.endswith(stem) else __name__
+    mod_name = prefix + "_credential_bench"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    path = Path(__file__).resolve().with_name("credential_bench.py")
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError("cannot load credential_bench helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(mod_name, None)
+        raise
+    return module
+
+
+_bench = _shared_bench()
+bench_info = _bench.bench_info
 
 # Caps and offers OpenCode announces on X before putting them in docs.
 ANNOUNCEMENTS = [
@@ -94,6 +127,10 @@ def registry_cache_path() -> Path:
     return hermes_home() / "models_dev_cache.json"
 
 
+def payload_cache_path() -> Path:
+    return hermes_home() / "cache" / "opencode_go_models_payload.json"
+
+
 # ---------------------------------------------------------------- plumbing ---
 
 def env_value(name: str) -> str:
@@ -139,7 +176,7 @@ def gateway_key() -> str:
         if isinstance(candidate, list):
             rows = [row for row in candidate if isinstance(row, dict)]
 
-    benched = {"exhausted", "invalid", "disabled", "revoked", "failed", "error"}
+    now = dt.datetime.now(dt.timezone.utc)
     ranked = []
     for index, row in enumerate(rows):
         token = ""
@@ -154,7 +191,13 @@ def gateway_key() -> str:
                 token = env_value(source[4:])
         if not token:
             continue
-        rank = 1 if str(row.get("last_status") or "").strip().lower() in benched else 0
+        view = {
+            "pool_status": row.get("last_status"),
+            "failure_reason": row.get("failure_reason"),
+            "last_error_reset_at": row.get("last_error_reset_at"),
+        }
+        benched_now, _until = bench_info(view, now)
+        rank = 1 if benched_now else 0
         priority = row.get("priority")
         ranked.append((rank, priority if isinstance(priority, (int, float)) else index, index, token))
     ranked.sort()
@@ -377,7 +420,7 @@ def endpoint_entry(item: dict, today=None) -> dict:
     })
 
 
-def fetch_catalog():
+def fetch_catalog(timeout=CATALOG_TIMEOUT):
     """{model_id: {input, output, cache_read, cache_write, context, name}} + age + error."""
     cache_path = catalog_cache_path()
     cached = None
@@ -400,7 +443,7 @@ def fetch_catalog():
     if etag:
         headers["If-None-Match"] = etag
     try:
-        raw, new_etag = http_get(CATALOG_URL, headers, timeout=40)
+        raw, new_etag = http_get(CATALOG_URL, headers, timeout=timeout)
         full = json.loads(text_of(raw))
         entry = full.get("opencode-go") if isinstance(full, dict) else None
         models = (entry or {}).get("models")
@@ -835,22 +878,78 @@ def sort_models(records: list) -> list:
     return sorted(records, key=key)
 
 
+def _read_cached_payload():
+    try:
+        data = json.loads(payload_cache_path().read_text(encoding="utf-8-sig", errors="replace"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and data.get("ok") and isinstance(data.get("models"), list):
+        return data
+    return None
+
+
+def _write_cached_payload(payload: dict) -> None:
+    try:
+        path = payload_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _fetch_models_sources():
+    """Fetch the API, docs and catalog concurrently within MODELS_BUDGET_S."""
+    executor = ThreadPoolExecutor(max_workers=3)
+    futures = {
+        "api": executor.submit(api_models),
+        "docs": executor.submit(fetch_docs),
+        "catalog": executor.submit(fetch_catalog),
+    }
+    try:
+        done, not_done = futures_wait(futures.values(), timeout=MODELS_BUDGET_S)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    results = {}
+    for name, future in futures.items():
+        if future in not_done:
+            results[name] = (None, "timed out")
+            continue
+        try:
+            results[name] = (future.result(), None)
+        except Exception as exc:  # network, HTTP, JSON, ValueError
+            results[name] = (None, f"{type(exc).__name__}: {exc}")
+    return results, bool(not_done)
+
+
 def get_models_payload() -> dict:
     """Fetch and merge all OpenCode Go model sources into one dict."""
+    results, timed_out = _fetch_models_sources()
     errors = []
-    endpoint, base, api_error, api_authed = api_models()
-    if api_error:
-        errors.append(api_error)
 
-    markdown = ""
-    try:
-        markdown = fetch_docs()
-    except (urllib.error.URLError, OSError) as exc:
-        errors.append("docs page request failed: " + str(exc))
+    api_value, api_failure = results["api"]
+    if api_failure is not None:
+        endpoint, base, api_authed = None, (env_value(BASE_ENV) or DEFAULT_GO_BASE).rstrip("/"), False
+        errors.append("model list request failed: " + api_failure)
+    else:
+        endpoint, base, api_error, api_authed = api_value
+        if api_error:
+            errors.append(api_error)
+
+    docs_value, docs_failure = results["docs"]
+    if docs_failure is not None:
+        markdown = ""
+        errors.append("docs page request failed: " + docs_failure)
+    else:
+        markdown = docs_value or ""
 
     docs = parse_docs(markdown) if markdown else {}
     privacy, privacy_notes = parse_privacy(markdown) if markdown else ({}, {})
-    catalog, catalog_age, catalog_error = fetch_catalog()
+
+    catalog_value, catalog_failure = results["catalog"]
+    if catalog_failure is not None:
+        catalog, catalog_age, catalog_error = {}, None, "catalog request failed: " + catalog_failure
+    else:
+        catalog, catalog_age, catalog_error = catalog_value
     if catalog_error:
         errors.append(catalog_error)
 
@@ -882,9 +981,10 @@ def get_models_payload() -> dict:
 
     sorted_records = sort_models(records)
     ok = bool(sorted_records)
-    return {
+    payload = {
         "ok": ok,
         "error": None if ok else (errors[0] if errors else "no model data"),
+        "stale": False,
         "fetched_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "docs_url": DOCS_URL,
         "api_base": base,
@@ -925,3 +1025,17 @@ def get_models_payload() -> dict:
         },
         "errors": errors,
     }
+
+    cached = _read_cached_payload()
+    if timed_out and cached:
+        cached["stale"] = True
+        cached["error"] = errors[0] if errors else "model sources timed out"
+        return cached
+    if ok:
+        _write_cached_payload(payload)
+        return payload
+    if cached:
+        cached["stale"] = True
+        cached["error"] = payload["error"]
+        return cached
+    return payload

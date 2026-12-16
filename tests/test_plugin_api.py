@@ -57,6 +57,45 @@ class PluginApiRouteTests(unittest.TestCase):
             self.assertIn(name, sys.modules)
             origin = Path(sys.modules[name].__file__).resolve()
             self.assertTrue(origin.is_relative_to((REPO_ROOT / "dashboard").resolve()))
+        self.assertIn("hermes_dashboard_plugin_usage-kit_credential_bench", sys.modules)
+        self.assertIs(self.api.opencode_go_usage.bench_info, self.api.opencode_go_models.bench_info)
+
+    def test_sibling_import_failure_is_not_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "broken_sibling.py"
+            broken.write_text("raise RuntimeError('broken import')\n", encoding="utf-8")
+            old_dir = self.api._DASHBOARD_DIR
+            mod_name = f"{self.api._MOD_PREFIX}_broken_sibling"
+            sys.modules.pop(mod_name, None)
+            try:
+                self.api._DASHBOARD_DIR = Path(tmp)
+                with self.assertRaises(RuntimeError):
+                    self.api._load_sibling("broken_sibling")
+                self.assertNotIn(mod_name, sys.modules)
+                broken.write_text("VALUE = 42\n", encoding="utf-8")
+                module = self.api._load_sibling("broken_sibling")
+                self.assertEqual(module.VALUE, 42)
+            finally:
+                self.api._DASHBOARD_DIR = old_dir
+                sys.modules.pop(mod_name, None)
+
+    def test_price_read_error_hides_filesystem_path(self):
+        (self.home / "models_dev_cache.json").mkdir()
+        r = self.client.get("/api/plugins/usage-kit/price", params={"model": "x", "provider": "y"})
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["error"], "cannot read registry cache")
+        self.assertNotIn(str(self.home), r.text)
+
+    def test_route_exceptions_hide_details(self):
+        secret_path = "/tmp/private/secret/path"
+        with patch.object(self.api.opencode_go_usage, "get_usage_snapshot", side_effect=OSError(secret_path)):
+            r = self.client.get("/api/plugins/usage-kit/opencode/usage")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["ok"])
+        self.assertEqual(r.json()["error"], "could not read local data")
+        self.assertNotIn(secret_path, r.text)
 
     def test_meta_reports_manifest_version_and_key_presence(self):
         manifest = yaml.safe_load((REPO_ROOT / "plugin.yaml").read_text(encoding="utf-8"))

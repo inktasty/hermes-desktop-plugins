@@ -849,6 +849,9 @@ async function testSessionUsage() {
       sdk.host.state.focusedSessionId.set('s-alpha')
       m.mod.register(c.ctx)
       await settle()
+      check('rest timeout: /price call passes explicit timeoutMs sized for the route',
+        c.restCalls.filter(x => x.path.startsWith('/price')).length > 0 &&
+        c.restCalls.filter(x => x.path.startsWith('/price')).every(x => x.opts && x.opts.timeoutMs === 30000))
       const chip = c.contributions.find(x => x.id === 'session-chip')
       const sessPoll = timers.filter(t => t.ms === 120000).at(-1)
       const hookCounts = new Set()
@@ -1153,6 +1156,10 @@ async function testOpencodeUsageFull() {
     mod.register(cap.ctx)
     await settle()
 
+    const timeoutFor = p => (cap.restCalls.find(c => c.path === p) || {}).opts?.timeoutMs
+    check('rest timeout: /meta passes explicit timeoutMs', timeoutFor('/meta') === 20000, String(timeoutFor('/meta')))
+    check('rest timeout: /opencode/usage passes explicit timeoutMs', timeoutFor('/opencode/usage') === 30000, String(timeoutFor('/opencode/usage')))
+
     // Contribution shapes
     const pageContrib = cap.contributions.find(c => c.id === 'page')
     const navContrib = cap.contributions.find(c => c.id === 'nav')
@@ -1166,6 +1173,7 @@ async function testOpencodeUsageFull() {
 
     refreshCmd.data.run()
     await settle()
+    check('rest timeout: /opencode/models passes explicit timeoutMs', timeoutFor('/opencode/models') === 45000, String(timeoutFor('/opencode/models')))
 
     const pageHooks = new Set()
     const chipHooks = new Set()

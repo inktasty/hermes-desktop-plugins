@@ -326,7 +326,7 @@ function registerSessionUsage(ctx) {
     if (pendingRates.has(key)) return pendingRates.get(key)
     const pending = (async () => {
       try {
-        const parsed = await restGet(ctx, buildPricePath(want, providerId))
+        const parsed = await restGet(ctx, buildPricePath(want, providerId), { timeoutMs: 30000 })
         if (parsed.ok === false) {
           const message = typeof parsed.error === 'string' && parsed.error.replace(/\s+/g, ' ').trim()
           throw new Error(message || 'Pricing lookup failed')

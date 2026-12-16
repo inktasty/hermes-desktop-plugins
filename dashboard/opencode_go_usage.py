@@ -22,30 +22,52 @@ A key value is never returned or logged.
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
 import os
 import sys
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
-from itertools import repeat
+from concurrent.futures import ThreadPoolExecutor, wait as futures_wait
 from pathlib import Path
 
 USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
-TIMEOUT = 20
-MAX_CONCURRENT_PROBES = 3
+TIMEOUT = 6
+MAX_CONCURRENT_PROBES = 5
+PROBE_BUDGET_S = 12.0
 POOL_PROVIDER = "opencode-go"
 POOL_PROVIDER_COMPACT = "opencodego"
 PRIMARY_ENV = "OPENCODE_GO_API_KEY"
 ENV_SIBLING_LIMIT = 9
 
-# Pool statuses/reasons meaning "not serving right now": the gateway benched this
-# key after a failure. Anything else (None, 'ok', ...) counts as usable.
-BENCHED_STATUSES = {
-    "exhausted", "invalid", "disabled", "revoked", "failed", "error",
-    "unauthorized", "forbidden", "rate_limited", "quota_exceeded",
-}
-BENCHED_REASONS = {"rate_limit", "quota", "quota_exceeded", "auth", "unauthorized", "invalid"}
+
+def _shared_bench():
+    """Load the shared bench-rule helper under the same remount prefix."""
+    stem = "_opencode_go_usage"
+    prefix = __name__[:-len(stem)] if __name__.endswith(stem) else __name__
+    mod_name = prefix + "_credential_bench"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    path = Path(__file__).resolve().with_name("credential_bench.py")
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError("cannot load credential_bench helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(mod_name, None)
+        raise
+    return module
+
+
+_bench = _shared_bench()
+BENCHED_STATUSES = _bench.BENCHED_STATUSES
+BENCHED_REASONS = _bench.BENCHED_REASONS
+parse_moment = _bench.parse_moment
+bench_info = _bench.bench_info
 
 # opencode.ai answers 403 to a default python-urllib user agent; identify.
 USER_AGENT = "hermes-desktop-plugin/2.0 (+https://hermes-agent.nousresearch.com)"
@@ -267,37 +289,8 @@ def parse_iso(value):
     return parsed.astimezone(dt.timezone.utc)
 
 
-def parse_moment(value):
-    """A timestamp as the pool writes it: a unix epoch number, else an ISO string."""
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, str) and value.strip().replace(".", "", 1).isdigit():
-        value = float(value.strip())
-    if isinstance(value, (int, float)):
-        stamp = float(value)
-        for divisor in (1.0, 1000.0, 1000000.0):
-            try:
-                return dt.datetime.fromtimestamp(stamp / divisor, dt.timezone.utc)
-            except (OverflowError, OSError, ValueError):
-                continue
-        return None
-    return parse_iso(value)
-
-
 def iso(value: dt.datetime) -> str:
     return value.replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def bench_info(row: dict, now: dt.datetime):
-    """(benched, until) for one pool row."""
-    status = str(row.get("pool_status") or "").strip().lower()
-    reason = str(row.get("failure_reason") or "").strip().lower()
-    if status not in BENCHED_STATUSES and reason not in BENCHED_REASONS:
-        return False, None
-    until = parse_moment(row.get("last_error_reset_at"))
-    if until is not None:
-        return (False, until) if until <= now else (True, until)
-    return True, None
 
 
 def window_start(resets_at: dt.datetime, key: str):
@@ -392,11 +385,49 @@ def probe(key: str, now: dt.datetime):
     return True, windows, None, None
 
 
-def probe_keys(keys: list[str], now: dt.datetime) -> list:
+def probe_keys(keys: list[str], now: dt.datetime) -> list[tuple]:
     if len(keys) == 1:
         return [probe(keys[0], now)]
-    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_PROBES) as executor:
-        return list(executor.map(probe, keys, repeat(now)))
+    executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_PROBES)
+    futures = [executor.submit(probe, key, now) for key in keys]
+    try:
+        done, not_done = futures_wait(futures, timeout=PROBE_BUDGET_S)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    results = []
+    for future in futures:
+        if future in not_done:
+            future.cancel()
+            results.append((False, {}, "timed out", None))
+            continue
+        try:
+            results.append(future.result())
+        except Exception as exc:
+            results.append((False, {}, f"{type(exc).__name__}: {exc}", None))
+    return results
+
+
+def usage_cache_path() -> Path:
+    return hermes_home() / "cache" / "opencode_go_usage.json"
+
+
+def _read_cached_snapshot():
+    try:
+        data = json.loads(usage_cache_path().read_text(encoding="utf-8-sig", errors="replace"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and data.get("ok") and isinstance(data.get("keys"), list):
+        return data
+    return None
+
+
+def _write_cached_snapshot(payload: dict) -> None:
+    try:
+        path = usage_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def get_usage_snapshot(now: dt.datetime | None = None) -> dict:
@@ -418,6 +449,7 @@ def get_usage_snapshot(now: dt.datetime | None = None) -> dict:
         heartbeat(f"{iso(now)} no-key")
         return {
             "ok": False,
+            "stale": False,
             "fetched_at": iso(now),
             "source": USAGE_URL,
             "plan": "OpenCode Go",
@@ -478,6 +510,7 @@ def get_usage_snapshot(now: dt.datetime | None = None) -> dict:
 
     payload = {
         "ok": bool(primary),
+        "stale": False,
         "fetched_at": iso(now),
         "source": USAGE_URL,
         "plan": "OpenCode Go",
@@ -495,4 +528,12 @@ def get_usage_snapshot(now: dt.datetime | None = None) -> dict:
             "%s:%s" % (w, (k["windows"].get(w) or {}).get("used_percent"))
             for w in ("rolling", "weekly", "monthly"))) for k in keys_out) or "no-windows",
     ))
+    if payload["ok"]:
+        _write_cached_snapshot(payload)
+        return payload
+    cached = _read_cached_snapshot()
+    if cached:
+        cached["stale"] = True
+        cached["error"] = payload["error"]
+        return cached
     return payload
