@@ -697,7 +697,7 @@ async function testDeepseekRate() {
 
     // Feature toggle off hides chip & preserves hook count
     const pageContrib = contributions.find(c => c.id === 'page')
-    const dsSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'DeepSeek peak-rate status chip')
+    const dsSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'DeepSeek chip')
     check('settings: DeepSeek feature switch present', Boolean(dsSwitch))
     dsSwitch.props.onCheckedChange(false)
     const hiddenOut = render(dsContrib.render)
@@ -941,7 +941,7 @@ async function testSessionUsage() {
 
       // Toggle off session chip -> hides cleanly, constant hook count
       const pageContrib = c.contributions.find(x => x.id === 'page')
-      const sessSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'Session usage cost chip')
+      const sessSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'Session cost chip')
       sessSwitch.props.onCheckedChange(false)
       const hiddenOut = render(chip.render)
       hookCounts.add(hiddenOut.hooks)
@@ -1241,9 +1241,9 @@ async function testOpencodeUsageFull() {
     check('settings: choosing key:1 redirects chip to (1/2) 100/80/50%', render(chipContrib.render).text.includes('(1/2)') && render(chipContrib.render).text.includes('100/80/50%'))
     primOf(render(pageContrib.render), 'SegmentedControl').find(s => (s.props.options || []).some(o => o.id === 'combined')).props.onChange('combined')
     check('settings: choosing combined averages pool (all) 56/64/28%', render(chipContrib.render).text.includes('(all)'))
-    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show the key position on the chip').props.onCheckedChange(false)
+    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show key number on the chip').props.onCheckedChange(false)
     check('settings: chip position marker can be turned off', !render(chipContrib.render).text.includes('(all)'))
-    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show gateway credential names').props.onCheckedChange(true)
+    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show key names from Hermes').props.onCheckedChange(true)
     check('settings: credential names can be revealed', render(pageContrib.render).text.includes('pool-primary'))
     check('settings: changes persisted under settings_v2',
       cap.store.get('settings_v2')?.chipSource === 'combined' &&
@@ -1461,6 +1461,9 @@ async function testDeerMode() {
     const pageOff = render(pageContrib.render)
     const deerSwitch = primOf(pageOff, 'Switch').find(p => p.props['aria-label'] === 'Deer mode')
     check('deer: Settings switch labelled Deer mode exists', Boolean(deerSwitch))
+    const deerRow = primOf(pageOff, 'ToggleRow').find(p => p.props.label === 'Deer mode')
+    check('deer: Deer mode row is a ToggleRow with label only (no description or hint)',
+      Boolean(deerRow) && !deerRow.props.description && !deerRow.props.hint)
 
     deerSwitch.props.onCheckedChange(true)
     check('deer: toggling on registers en overlay with DEER_OVERLAY',

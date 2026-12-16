@@ -87,9 +87,12 @@ export function Button({ variant = 'outline', size = 'xs', loading, className, t
   const styles = {
     secondary: { background: 'var(--btn-sec-bg)', color: 'var(--foreground)', border: '1px solid var(--ui-stroke-secondary)' },
     outline: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '1px solid var(--ui-stroke-secondary)' },
-    ghost: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '1px solid transparent' }
+    ghost: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '1px solid transparent' },
+    link: { background: 'transparent', color: 'var(--ui-accent)', border: '0', padding: 0, textDecoration: 'underline' },
+    text: { background: 'transparent', color: 'var(--ui-text-tertiary)', border: '0', padding: 0 }
   }
   const st = styles[variant] || styles.outline
+  const compact = size === 'xs' || size === 'micro' || size === 'inline'
   return h('button', {
     type: 'button',
     title,
@@ -99,7 +102,7 @@ export function Button({ variant = 'outline', size = 'xs', loading, className, t
       display: 'inline-flex',
       alignItems: 'center',
       gap: '4px',
-      padding: size === 'xs' ? '3px 8px' : '5px 10px',
+      padding: compact ? (size === 'xs' ? '3px 8px' : '0') : '5px 10px',
       borderRadius: '6px',
       fontSize: '0.72rem',
       fontWeight: 500,
@@ -226,6 +229,56 @@ export function SearchField({ value, onChange, placeholder, ...rest }) {
       width: '150px'
     }
   })
+}
+
+export function ToggleRow({ label, description, checked, onChange }) {
+  return h('label', {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '12px',
+      padding: '6px 0',
+      cursor: 'pointer'
+    }
+  },
+  h('span', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
+    h('span', { style: { fontSize: '0.75rem', color: 'var(--foreground)' } }, label),
+    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null),
+  h(Switch, { checked: Boolean(checked), onCheckedChange: on => onChange && onChange(on), 'aria-label': label }))
+}
+
+export function ListRow({ title, description, action }) {
+  return h('div', {
+    style: {
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '12px',
+      padding: '6px 0'
+    }
+  },
+  h('span', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
+    h('span', { style: { fontSize: '0.75rem', color: 'var(--foreground)' } }, title),
+    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null),
+  action || null)
+}
+
+export function EmptyState({ title, description, action }) {
+  return h('div', {
+    style: {
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '24px 0',
+      textAlign: 'center'
+    }
+  },
+  title ? h('div', { style: { fontSize: '0.8125rem', fontWeight: 500, color: 'var(--foreground)' } }, title) : null,
+  description ? h('div', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null,
+  action || null)
 }
 
 export function Tip({ label, children }) {

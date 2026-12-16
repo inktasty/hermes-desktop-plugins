@@ -17,6 +17,8 @@ import {
   StatusDot,
   Switch,
   Tip,
+  ToggleRow,
+  ListRow,
   useValue
 } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
@@ -1041,8 +1043,6 @@ function UpdateBanner({ meta }) {
 
 function SettingsPanel({ settings, keys }) {
   const total = Array.isArray(keys) ? keys.length : 0
-  const rowClass = 'flex flex-wrap items-center gap-x-3 gap-y-2'
-  const labelClass = 'text-[0.6875rem] text-(--ui-text-quaternary)'
   const save = patch => applySettings({ ...settings, ...patch })
 
   const chipOptions = [
@@ -1054,135 +1054,80 @@ function SettingsPanel({ settings, keys }) {
   }
 
   return jsxs('div', {
-    className: 'flex flex-col gap-3 pt-1',
+    className: 'flex flex-col gap-1 pt-1',
     children: [
       jsx(Separator, {}),
       jsx('div', {
-        className: 'text-[0.625rem] font-medium tracking-wide text-(--ui-text-quaternary) uppercase',
+        className: 'pt-2 text-[0.8125rem] font-medium text-foreground',
         children: 'Settings'
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.enableDeepseek !== false,
-            size: 'xs',
-            'aria-label': 'DeepSeek peak-rate status chip',
-            onCheckedChange: next => save({ enableDeepseek: next === true })
-          }),
-          jsx('span', { className: labelClass, children: 'DeepSeek peak-rate chip' })
-        ]
+      jsx(ToggleRow, {
+        label: 'DeepSeek chip',
+        checked: settings.enableDeepseek !== false,
+        onChange: next => save({ enableDeepseek: next === true })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.enableOpencode !== false,
-            size: 'xs',
-            'aria-label': 'OpenCode Go chip and page',
-            onCheckedChange: next => save({ enableOpencode: next === true })
-          }),
-          jsx('span', { className: labelClass, children: 'OpenCode Go chip & page' })
-        ]
+      jsx(ToggleRow, {
+        label: 'OpenCode Go chip and page',
+        checked: settings.enableOpencode !== false,
+        onChange: next => save({ enableOpencode: next === true })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.enableSession !== false,
-            size: 'xs',
-            'aria-label': 'Session usage cost chip',
-            onCheckedChange: next => save({ enableSession: next === true })
-          }),
-          jsx('span', { className: labelClass, children: 'Session usage chip' })
-        ]
+      jsx(ToggleRow, {
+        label: 'Session cost chip',
+        checked: settings.enableSession !== false,
+        onChange: next => save({ enableSession: next === true })
       }),
 
       total > 1
-        ? jsxs('div', {
-            className: rowClass,
-            children: [
-              jsx('span', { className: labelClass, children: 'Chip shows' }),
-              jsx(SegmentedControl, {
-                options: chipOptions,
-                value: String(settings.chipSource),
-                onChange: next => save({ chipSource: String(next) })
-              }),
-              jsx('span', { className: labelClass, children: 'Combined = the mean of every key, what the whole pool is spending' })
-            ]
+        ? jsx(ListRow, {
+            title: 'Chip shows',
+            description: 'Combined averages all keys.',
+            action: jsx(SegmentedControl, {
+              options: chipOptions,
+              value: String(settings.chipSource),
+              onChange: next => save({ chipSource: String(next) })
+            })
           })
         : null,
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.chipLabel !== false,
-            size: 'xs',
-            'aria-label': 'Show the key position on the chip',
-            onCheckedChange: next => save({ chipLabel: next === true })
-          }),
-          jsx('span', {
-            className: labelClass,
-            children: total > 1
-              ? 'Show the key position on the chip, e.g. (2/' + total + ')'
-              : 'Show the key position on the chip'
-          })
-        ]
+      jsx(ToggleRow, {
+        label: 'Show key number on the chip',
+        description: total > 1 ? 'Like (2/' + total + ')' : undefined,
+        checked: settings.chipLabel !== false,
+        onChange: next => save({ chipLabel: next === true })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx('span', { className: labelClass, children: 'Refresh every' }),
-          jsx(SegmentedControl, {
-            options: REFRESH_CHOICES.map(s => ({ id: String(s), label: s < 60 ? s + 's' : (s / 60) + 'm' })),
-            value: String(settings.refreshSec),
-            onChange: next => save({ refreshSec: Number(next) })
-          })
-        ]
+      jsx(ListRow, {
+        title: 'Refresh every',
+        action: jsx(SegmentedControl, {
+          options: REFRESH_CHOICES.map(s => ({ id: String(s), label: s < 60 ? s + 's' : (s / 60) + 'm' })),
+          value: String(settings.refreshSec),
+          onChange: next => save({ refreshSec: Number(next) })
+        })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx('span', { className: labelClass, children: 'Dot turns amber at' }),
-          jsx(SegmentedControl, {
-            options: WARN_CHOICES.map(w => ({ id: String(w), label: w + '%' })),
-            value: String(settings.warnAt),
-            onChange: next => save({ warnAt: Number(next) })
-          }),
-          jsx('span', { className: labelClass, children: 'Red starts at ' + WARN_CEILING + '%.' })
-        ]
+      jsx(ListRow, {
+        title: 'Turn amber at',
+        description: 'Turn red at ' + WARN_CEILING + '%.',
+        action: jsx(SegmentedControl, {
+          options: WARN_CHOICES.map(w => ({ id: String(w), label: w + '%' })),
+          value: String(settings.warnAt),
+          onChange: next => save({ warnAt: Number(next) })
+        })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.showRawNames === true,
-            size: 'xs',
-            'aria-label': 'Show gateway credential names',
-            onCheckedChange: next => save({ showRawNames: next === true })
-          }),
-          jsx('span', { className: labelClass, children: 'Show gateway credential names' })
-        ]
+      jsx(ToggleRow, {
+        label: 'Show key names from Hermes',
+        checked: settings.showRawNames === true,
+        onChange: next => save({ showRawNames: next === true })
       }),
 
-      jsxs('div', {
-        className: rowClass,
-        children: [
-          jsx(Switch, {
-            checked: settings.deerMode === true,
-            size: 'xs',
-            'aria-label': 'Deer mode',
-            onCheckedChange: next => save({ deerMode: next === true })
-          }),
-          jsx('span', { className: labelClass, children: 'Deer mode' })
-        ]
+      jsx(ToggleRow, {
+        label: 'Deer mode',
+        checked: settings.deerMode === true,
+        onChange: next => save({ deerMode: next === true })
       })
     ]
   })
