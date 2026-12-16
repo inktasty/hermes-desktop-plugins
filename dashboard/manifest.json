@@ -1,0 +1,12 @@
+{
+  "name": "usage-kit",
+  "label": "Usage Kit",
+  "description": "Backend API for the Usage Kit desktop plugin",
+  "version": "2.0.0",
+  "tab": {
+    "path": "/usage-kit",
+    "hidden": true
+  },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}

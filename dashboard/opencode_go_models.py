@@ -1,33 +1,26 @@
-#!/usr/bin/env python3
-"""OpenCode Go model list + prices + monthly caps, for the desktop usage plugin.
+"""OpenCode Go model list, prices, and monthly caps for the Usage Kit dashboard API.
 
-Four sources, merged into ONE line of JSON on stdout:
+Four sources, merged into one JSON-serializable dict:
 
   1. GET {GO_BASE}/models          -- the documented model list API
      (https://opencode.ai/inference/go/v1/models): every Go model with its prices,
      long-context and peak-hour pricing, monthly usage limit per plan, and training/ZDR
      flags. With a key it lists the models that key's workspace can use; without one,
-     every public Go model. This is the authoritative source for the table.
+     every public Go model.
   2. https://opencode.ai/v2/docs/console/go -- the data-retention table and its per-model
-     notes, the window share rules, and any per-model tables the page still carries
-     (prices, caps, request estimates, promotion labels); fetched as markdown through
-     content negotiation (the old /docs/go.md path 404s)
+     notes, the window share rules, and any per-model tables the page still carries.
   3. https://models.opencode.ai/api.json -- the live catalog, used to cross-check the
      prices and to price models when (1) is unreachable. Cached on disk with a 12h TTL and
-     ETag revalidation; falls back to the stale cache, then to the models.dev registry
-     cache, when the network is down.
+     ETag revalidation; falls back to the stale cache, then to the models.dev registry cache.
   4. the local models.dev registry cache (HERMES_HOME/models_dev_cache.json), which
      supplies each model's release_date for the table's Released column.
 
-Never prints credentials. Always prints parseable JSON, even on partial failure.
-Stdlib only. Usage:  python3 opencode_go_models.py
+Never returns credentials. Always returns a structured dict, even on partial failure.
 """
 
-import base64
+from __future__ import annotations
+
 import datetime as dt
-import gzip
-import hashlib
-import io
 import json
 import os
 import re
@@ -37,55 +30,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-if sys.platform == "win32":
-    _local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
-    _default_home = (Path(_local_appdata) if _local_appdata else Path.home() / "AppData" / "Local") / "hermes"
-else:
-    _default_home = Path.home() / ".hermes"
-HERMES_HOME = Path(os.environ.get("HERMES_HOME") or _default_home)
-ENV_FILE = HERMES_HOME / ".env"
-CATALOG_CACHE = HERMES_HOME / "cache" / "opencode_go_catalog.json"
-REGISTRY_CACHE = HERMES_HOME / "models_dev_cache.json"
-
-# The console's own models endpoint, as documented at
-# https://opencode.ai/v2/docs/console/go ("Fetch the full list of available models and
-# their metadata from the models endpoint"). Deliberately NOT read from
-# OPENCODE_GO_BASE_URL: that variable is the RUNTIME provider's base URL -- Hermes reads
-# it for chat traffic -- so inheriting it would leave this table on the legacy path, and
-# moving the table would relocate live chat traffic as a side effect.
 DEFAULT_GO_BASE = "https://opencode.ai/inference/go/v1"
-# Plugin-only override, for aiming the table at a mirror without touching the runtime.
 BASE_ENV = "OPENCODE_GO_MODELS_BASE_URL"
-# The docs page, read as markdown through content negotiation (see fetch_docs): the
-# legacy /docs/go.md path answers 404 as of 2026-10-16, and the page still serves its
-# source markdown to a client that asks for text/markdown.
 DOCS_URL = "https://opencode.ai/v2/docs/console/go"
 DOCS_ACCEPT = "text/markdown, text/plain;q=0.9, */*;q=0.8"
 CATALOG_URL = "https://models.opencode.ai/api.json"
 CATALOG_TTL_S = 12 * 3600
 HTTP_TIMEOUT = 25
-# opencode.ai answers 403 to a default Python-urllib user agent (verified 2026-09-21),
-# and the docs ask clients to identify themselves, so send a real name.
-USER_AGENT = "hermes-desktop-plugin/1.0 (+https://hermes-agent.nousresearch.com)"
-# shell.exec returns only the last 4000 chars of stdout; stay well under it.
-STDOUT_PLAIN_LIMIT = 3500
-# Absolute ceiling for one stdout line; past this the gateway truncates it.
-STDOUT_HARD_LIMIT = 3900
-# A payload that not even the gzipped form fits in one stdout is spooled to a file
-# NAMED FOR A HASH OF ITS OWN BYTES and read back in slices of SPOOL_PART_CHARS
-# through `--part N --id <hex>` calls. The per-run name is what stops two runs in
-# the same window from splicing each other's slices; the slices are base64 (no
-# whitespace, no newline), so joining them is exact.
-SPOOL_PART_CHARS = 3500
-SPOOL_DIR = HERMES_HOME / "cache"
-SPOOL_PREFIX = "opencode_go_models."
-SPOOL_SUFFIX = ".spool"
-# A spool file older than this is litter from a crashed run; sweep it on write.
-SPOOL_TTL_S = 600
+USER_AGENT = "hermes-desktop-plugin/2.0 (+https://hermes-agent.nousresearch.com)"
 
-# Caps and offers OpenCode announces on X but has not put in the docs yet. Keep
-# these short and always carry the source URL, so the table can say where a
-# number came from instead of passing an announcement off as documentation.
+# Caps and offers OpenCode announces on X before putting them in docs.
 ANNOUNCEMENTS = [
     {
         "match": "omen-alpha",
@@ -107,46 +61,70 @@ ANNOUNCEMENTS = [
 TAG_RE = re.compile(r"<[^>]+>")
 SMALL_RE = re.compile(r"<small>(.*?)</small>", re.S)
 LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+GO_SECTION = "opencode-go"
+PRICE_FIELDS = ("input", "output", "cache_read", "cache_write")
+
+
+def hermes_home() -> Path:
+    """Resolve the active Hermes home (profile-aware inside the gateway)."""
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except ImportError:
+        pass
+    override = os.environ.get("HERMES_HOME")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local_appdata) if local_appdata else Path.home() / "AppData" / "Local"
+        return base / "hermes"
+    return Path.home() / ".hermes"
+
+
+def env_file() -> Path:
+    return hermes_home() / ".env"
+
+
+def catalog_cache_path() -> Path:
+    return hermes_home() / "cache" / "opencode_go_catalog.json"
+
+
+def registry_cache_path() -> Path:
+    return hermes_home() / "models_dev_cache.json"
 
 
 # ---------------------------------------------------------------- plumbing ---
 
-def env_value(name):
-    """Read one key out of the gateway .env without exporting anything."""
+def env_value(name: str) -> str:
+    """Read one key out of the process env or gateway .env."""
     value = os.environ.get(name)
     if value:
         return value.strip()
     try:
-        # utf-8-sig: a BOM (Notepad, PowerShell Out-File) would otherwise hide the
-        # FIRST variable, because str.strip() does not remove U+FEFF.
-        for line in ENV_FILE.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        for line in env_file().read_text(encoding="utf-8-sig", errors="replace").splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, raw = line.split("=", 1)
             key = key.strip()
-            if key.startswith("export "):   # `export KEY=value` is a valid line
+            if key.startswith("export "):
                 key = key[7:].strip()
             if key == name:
                 value = raw.strip().strip("'\"")
                 if not raw.strip().startswith(("'", '"')):
-                    value = value.split(" #", 1)[0].strip()   # KEY=abc # note
+                    value = value.split(" #", 1)[0].strip()
                 return value
     except OSError:
         return ""
     return ""
 
 
-def gateway_key():
+def gateway_key() -> str:
     """The Go key to authenticate with: the highest-priority credential-pool row
-    the gateway has not benched, else the plain .env variable.
-
-    The pool is the setup the README documents, and the usage script reads it --
-    reading only OPENCODE_GO_API_KEY here made a pool-only install fall back to
-    the whole live catalog while the page still claimed docs prices.
-    """
+    the gateway has not benched, else the plain .env variable."""
     try:
-        data = json.loads((HERMES_HOME / "auth.json").read_text(encoding="utf-8-sig", errors="replace"))
+        data = json.loads((hermes_home() / "auth.json").read_text(encoding="utf-8-sig", errors="replace"))
     except (OSError, ValueError):
         data = {}
     pools = (data or {}).get("credential_pool") or {}
@@ -175,7 +153,7 @@ def gateway_key():
             if source.startswith("env:"):
                 token = env_value(source[4:])
         if not token:
-            continue   # unreadable row: never borrow another key's identity
+            continue
         rank = 1 if str(row.get("last_status") or "").strip().lower() in benched else 0
         priority = row.get("priority")
         ranked.append((rank, priority if isinstance(priority, (int, float)) else index, index, token))
@@ -183,7 +161,7 @@ def gateway_key():
     return ranked[0][3] if ranked else env_value("OPENCODE_GO_API_KEY")
 
 
-def http_get(url, headers=None, timeout=HTTP_TIMEOUT):
+def http_get(url: str, headers=None, timeout=HTTP_TIMEOUT):
     merged = {"User-Agent": USER_AGENT, "Accept": "application/json, text/markdown;q=0.9, */*;q=0.8"}
     merged.update(headers or {})
     request = urllib.request.Request(url, headers=merged)
@@ -191,48 +169,33 @@ def http_get(url, headers=None, timeout=HTTP_TIMEOUT):
         return response.read(), response.headers.get("ETag")
 
 
-def text_of(response):
+def text_of(response: bytes) -> str:
     return response.decode("utf-8", errors="replace")
 
 
-def strip_tags(value):
+def strip_tags(value) -> str:
     plain = TAG_RE.sub(" ", value or "")
     plain = LINK_RE.sub(r"\1", plain)
     return re.sub(r"\s+", " ", plain).strip()
 
 
-def norm(name):
+def norm(name) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
 
 
-# The registry section the Go catalog mirrors; an id listed there wins over the
-# same id under any other provider.
-GO_SECTION = "opencode-go"
-
-
-def norm_id(value):
-    """Registry id comparison key: lowercase, every non-alphanumeric dropped.
-
-    'MiMo-V2.6-Flash' and 'mimo-v2.6-flash' collapse to one key, which is what
-    lets a served id find its registry entry across every provider.
-    """
+def norm_id(value) -> str:
     return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
 
 
-def registry_index():
-    """{normalized id: [(provider, id, release_date), ...]} from the registry cache.
-
-    Built once per run from HERMES_HOME/models_dev_cache.json -- the same local
-    file registry_fallback() reads, so no extra request and no network. Only
-    entries that publish a release_date are indexed.
-    """
+def registry_index() -> dict:
+    """{normalized id: [(provider, id, release_date), ...]} from the registry cache."""
     try:
-        cache = json.loads(REGISTRY_CACHE.read_text(encoding="utf-8-sig", errors="replace"))
+        cache = json.loads(registry_cache_path().read_text(encoding="utf-8-sig", errors="replace"))
     except (OSError, ValueError):
         return {}
     if not isinstance(cache, dict):
         return {}
-    index = {}
+    index: dict = {}
     for provider, section in cache.items():
         models = (section or {}).get("models") if isinstance(section, dict) else None
         if not isinstance(models, dict):
@@ -248,13 +211,7 @@ def registry_index():
     return index
 
 
-def release_for(model_id, index):
-    """This model's registry release_date, or None when the registry has none.
-
-    The search runs over EVERY provider: the opencode-go section first, then an
-    exact id match, then the earliest date (a model cannot ship twice, so the
-    earliest date is the real one).
-    """
+def release_for(model_id: str, index: dict):
     candidates = index.get(norm_id(model_id)) or []
     if not candidates:
         return None
@@ -281,8 +238,6 @@ def as_int(raw):
 
 
 def cell_value(raw):
-    """One numeric cell. A bold value is the current one (a struck-through value is
-    what it used to be, e.g. during a promotion); '<br />' separates the two."""
     if not raw:
         return None
     bold = re.search(r"\*\*\s*\$?([\d.,]+)\s*\*\*", raw)
@@ -307,13 +262,7 @@ def promo_label(raw):
 # ------------------------------------------------------------- API + catalog ---
 
 def api_models():
-    """{id: endpoint_entry} from the Go model list API, plus the base URL it came from,
-    an error string, and whether the list was the key's own (True) or the public one.
-
-    The key is optional on this endpoint: with one the list is the models its
-    workspace can use, without one (or when the keyed request fails) every public Go
-    model, which still carries the same prices, limits and privacy flags.
-    """
+    """{id: endpoint_entry} from the Go model list API, plus base URL, error, authed."""
     base = (env_value(BASE_ENV) or DEFAULT_GO_BASE).rstrip("/")
     key = gateway_key()
     error = None
@@ -341,19 +290,14 @@ def api_models():
     return None, base, error, False
 
 
-def _cache_price(cache, field):
-    """A cache price: a number, or a {ttl: price} map whose first (shortest) TTL wins."""
+def _cache_price(cache, field: str):
     value = (cache or {}).get(field)
     if isinstance(value, dict):
         value = next(iter(value.values()), None)
     return as_float(value) if value is not None else None
 
 
-_DAY_NAMES = {"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
-
-
-def describe_when(when):
-    """A short label for a pricing condition: '> 256K tokens', 'peak hours', 'from 2026-12-01'."""
+def describe_when(when) -> str:
     when = when if isinstance(when, dict) else {}
     context = (when.get("context") or {}).get("gt") if isinstance(when.get("context"), dict) else None
     if isinstance(context, (int, float)):
@@ -366,27 +310,18 @@ def describe_when(when):
     return "conditional"
 
 
-PRICE_FIELDS = ("input", "output", "cache_read", "cache_write")
-
-
-def _scaled(prices, factor):
+def _scaled(prices: dict, factor: float) -> dict:
     return {field: (prices[field] * factor if prices.get(field) is not None else None) for field in PRICE_FIELDS}
 
 
 def _scheduled_start(when):
-    """The start date of a date-only condition ('YYYY-MM-DD'), else None."""
     if isinstance(when, dict) and set(when) == {"date"} and isinstance(when["date"], dict):
         start = str(when["date"].get("gte") or "")[:10]
         return start or None
     return None
 
 
-def endpoint_entry(item, today=None):
-    """One model list item, slimmed to what the table reads.
-
-    `cost.text` holds the base card; `overrides` (long-context prices) and
-    `cost.multipliers` (peak hours, scheduled price changes) become `tiers`.
-    """
+def endpoint_entry(item: dict, today=None) -> dict:
     cost = item.get("cost") if isinstance(item.get("cost"), dict) else {}
     text = cost.get("text") if isinstance(cost.get("text"), dict) else {}
     inp = text.get("input") if isinstance(text.get("input"), dict) else {}
@@ -409,13 +344,12 @@ def endpoint_entry(item, today=None):
             "cache_read": _cache_price(override.get("cache"), "read"),
             "cache_write": _cache_price(override.get("cache"), "write"),
         })
-    today = (today or dt.datetime.now(dt.timezone.utc).date()).isoformat()
+    today_str = (today or dt.datetime.now(dt.timezone.utc).date()).isoformat()
     multipliers = [m for m in (cost.get("multipliers") or []) if isinstance(m, dict) and as_float(m.get("factor"))]
     upcoming = []
     for multiplier in multipliers:
         start = _scheduled_start(multiplier.get("when"))
-        if start and start <= today:
-            # A scheduled price change that has started is simply the price now.
+        if start and start <= today_str:
             factor = as_float(multiplier["factor"])
             base = _scaled(base, factor)
             tiers = [dict(tier, **_scaled(tier, factor)) for tier in tiers]
@@ -444,16 +378,15 @@ def endpoint_entry(item, today=None):
 
 
 def fetch_catalog():
-    """{model_id: {input, output, cache_read, cache_write, context, name}} + age."""
+    """{model_id: {input, output, cache_read, cache_write, context, name}} + age + error."""
+    cache_path = catalog_cache_path()
     cached = None
     try:
-        cached = json.loads(CATALOG_CACHE.read_text(encoding="utf-8-sig", errors="replace"))
+        cached = json.loads(cache_path.read_text(encoding="utf-8-sig", errors="replace"))
     except (OSError, ValueError):
         cached = None
     age = None
     if isinstance(cached, dict) and isinstance(cached.get("models"), dict):
-        # A truncated or hand-edited cache can hold a non-numeric fetched_at, and
-        # the float() below is outside the read guard: treat it as stale.
         try:
             age = time.time() - float(cached.get("fetched_at", 0) or 0)
         except (TypeError, ValueError):
@@ -485,8 +418,8 @@ def fetch_catalog():
                 "context": ((spec or {}).get("limit") or {}).get("context"),
             }
         try:
-            CATALOG_CACHE.parent.mkdir(parents=True, exist_ok=True)
-            CATALOG_CACHE.write_text(json.dumps({
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps({
                 "fetched_at": time.time(), "etag": new_etag, "models": slim,
             }), encoding="utf-8")
         except OSError:
@@ -494,14 +427,10 @@ def fetch_catalog():
         return slim, 0.0, None
     except urllib.error.HTTPError as exc:
         if exc.code == 304 and isinstance(cached, dict) and isinstance(cached.get("models"), dict):
-            # 304: the payload is unchanged, so refresh the cache's OWN age stamp.
-            # Without this the on-disk fetched_at stays at the original fetch, the
-            # TTL check above always fails, and every run sends a conditional
-            # request that (correctly) answers 304 again, forever.
             cached["fetched_at"] = time.time()
             try:
-                CATALOG_CACHE.parent.mkdir(parents=True, exist_ok=True)
-                CATALOG_CACHE.write_text(json.dumps(cached), encoding="utf-8")
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(cached), encoding="utf-8")
             except OSError:
                 pass
             return cached["models"], 0.0, None
@@ -514,10 +443,9 @@ def fetch_catalog():
     return registry_fallback(), None, reason
 
 
-def registry_fallback():
-    """models.dev registry cache, the same file model_price_lookup.py reads."""
+def registry_fallback() -> dict:
     try:
-        cache = json.loads(REGISTRY_CACHE.read_text(encoding="utf-8-sig", errors="replace"))
+        cache = json.loads(registry_cache_path().read_text(encoding="utf-8-sig", errors="replace"))
     except (OSError, ValueError):
         return {}
     models = ((cache.get("opencode-go") or {}).get("models")) or {}
@@ -537,27 +465,19 @@ def registry_fallback():
 
 # ---------------------------------------------------------------- docs page ---
 
-def fetch_docs():
-    """The console docs page as markdown: the format every parser below reads.
-
-    Content negotiation, not a .md URL (the legacy DOCS_MD path 404s): the docs site
-    answers a request that asks for text/markdown with its source markdown. Raises
-    like http_get, so the caller records the failure and the table degrades to the
-    live catalog instead of going blank.
-    """
+def fetch_docs() -> str:
     raw, _ = http_get(DOCS_URL, {"Accept": DOCS_ACCEPT})
     return text_of(raw)
 
 
-def table_blocks(markdown):
-    """Every markdown table in the page as [header_cells, *data_cells]."""
+def table_blocks(markdown: str) -> list:
     blocks, current = [], []
     for line in markdown.splitlines():
         stripped = line.strip()
         if stripped.startswith("|"):
             cells = [cell.strip() for cell in stripped.strip("|").split("|")]
             if cells and all(cell and set(cell) <= set("-: ") for cell in cells):
-                continue  # separator row
+                continue
             current.append(cells)
         elif current:
             blocks.append(current)
@@ -567,17 +487,15 @@ def table_blocks(markdown):
     return blocks
 
 
-def split_variant(name):
-    """"Qwen3.7 Plus (≤ 256K tokens)" -> ("Qwen3.7 Plus", "≤ 256K tokens")."""
+def split_variant(name: str):
     match = re.match(r"^(.*?)\s*\((.*)\)\s*$", name)
     if not match:
         return name, None
     return match.group(1).strip(), match.group(2).strip()
 
 
-def parse_docs(markdown):
-    """{normalized model name: {name, tiers, monthly_*, req_*, promo}} from the page."""
-    docs = {}
+def parse_docs(markdown: str) -> dict:
+    docs: dict = {}
     for block in table_blocks(markdown):
         header = " ".join(block[0]).lower()
         if "cached read" in header and "input" in header:
@@ -619,8 +537,7 @@ def parse_docs(markdown):
     return docs
 
 
-def default_tier(entry):
-    """The card in force most of the time: off-peak if the model has that pair."""
+def default_tier(entry: dict) -> dict:
     tiers = entry.get("tiers") or []
     for tier in tiers:
         if tier.get("variant") and "off-peak" in tier["variant"].lower():
@@ -628,16 +545,11 @@ def default_tier(entry):
     return tiers[0] if tiers else {}
 
 
-def alternate_tiers(entry):
+def alternate_tiers(entry: dict) -> list:
     base = default_tier(entry)
     return [tier for tier in (entry.get("tiers") or []) if tier is not base and tier.get("variant")]
 
 
-# A promo end date as the docs write it: "Ends Sep 27", "Ends Sep 27, 2026",
-# "through Oct 3". The month is a 3-letter abbreviation; the day is 1-2 digits;
-# the year is optional (absent => the next occurrence of that month/day, which
-# for a promo means the coming one, so a bare "Ends Sep 27" read in, say, late
-# September means THIS year's Sep 27, already past once the date rolls by).
 _PROMO_END_RE = re.compile(
     r"\b(?:ends?|through|until|expires?)\s+"
     r"([A-Za-z]{3,})\.?\s+(\d{1,2})(?:\s*,?\s*(\d{4}))?",
@@ -652,13 +564,6 @@ _MONTHS = {
 
 
 def promo_end_date(label, today=None):
-    """The calendar day a promo label says it ends, or None.
-
-    None means either no end date is stated ("limited time") or it is not a date
-    this parser recognises -- in both cases the promo is treated as still live
-    (a promo we cannot date is not assumed expired). A recognised date in the
-    past is what the caller drops.
-    """
     match = _PROMO_END_RE.search(str(label or ""))
     if not match:
         return None
@@ -670,15 +575,10 @@ def promo_end_date(label, today=None):
         return None
     today = today or dt.date.today()
     if match.group(3):
-        # An explicit year is taken literally, valid or not.
         try:
             return dt.date(int(match.group(3)), month, day)
         except ValueError:
             return None
-    # A bare month/day: the candidate NEAREST today across year-1 .. year+4, so a
-    # date already past this year reads as past instead of rolling forward a full
-    # year. A Feb 29 promo read in 2026 is Feb 29 2028, not nothing -- skipping
-    # nonexistent dates keeps a datable promo datable.
     cands = []
     for year in range(today.year - 1, today.year + 5):
         try:
@@ -689,13 +589,6 @@ def promo_end_date(label, today=None):
 
 
 def _live_promo(label, today=None):
-    """The label if the promo is still live, else None.
-
-    One gate for every promo surface (the top-of-page list AND the per-model row
-    badge), so the two can never disagree: a promo whose stated end date has
-    passed is dropped, a label with no recognisable end date is kept (see
-    promo_end_date).
-    """
     if not label:
         return None
     today = today or dt.date.today()
@@ -705,19 +598,7 @@ def _live_promo(label, today=None):
     return label
 
 
-def docs_promos(docs, served_keys=None, today=None):
-    """Model-level promotions the docs label, e.g. '4x · Ends Sep 27'.
-
-    Two filters, both required by the UI contract:
-
-    * an expired promo (its stated end date is in the past) is dropped, so a
-      label the docs still carry -- or a cached copy of them -- never renders a
-      dead offer at the top of the page;
-    * a promo whose model is not in `served_keys` is dropped, so a promotion for
-      a model this key is not served never shows. `served_keys` is the
-      normalised set the API actually returned; when it is None (no key / no API
-      answer) the served filter is skipped and only the date filter applies.
-    """
+def docs_promos(docs: dict, served_keys=None, today=None) -> list:
     today = today or dt.date.today()
     served = set(served_keys) if served_keys is not None else None
     promos = []
@@ -727,7 +608,7 @@ def docs_promos(docs, served_keys=None, today=None):
             continue
         end = promo_end_date(label, today)
         if served is not None and norm(key) not in served:
-            continue  # not served to this key
+            continue
         promos.append({
             "model_key": key,
             "name": entry.get("name") or key,
@@ -744,13 +625,10 @@ def share(match):
     return (value / 100) if value is not None else None
 
 
-def plan_info(markdown):
-    """Subscription price, the per-window share rules, and non-price program notes."""
+def plan_info(markdown: str) -> dict:
     text = re.sub(r"\s+", " ", TAG_RE.sub(" ", LINK_RE.sub(r"\1", markdown)))
     price = re.search(r"\*\*\$(\d+(?:\.\d+)?)/month", text) or re.search(r"\$(\d+(?:\.\d+)?)\s*(?:/|per\s+)month", text)
     intro = re.search(r"\$(\d+(?:\.\d+)?)\s*(?:for|your first month|first month)", text)
-    # "5-hour — 20% of the monthly limit" (older page) or
-    # "The **5-hour limit** is 20% of your monthly allowance" (current page).
     five = (re.search(r"5-hour\s*(?:—|-|:)\s*(\d+)% of the monthly limit", text)
             or re.search(r"5-hour limit\W*is\s+(\d+)%", text, re.I))
     weekly = (re.search(r"weekly\s*(?:—|-|:)\s*(\d+)%", text)
@@ -775,7 +653,6 @@ def plan_info(markdown):
 # ------------------------------------------------------------------- merge ---
 
 def price_check(docs_tier, catalog_entry):
-    """Do the docs price and the live catalog agree on this model?"""
     if not docs_tier or not catalog_entry:
         return None
     compared = False
@@ -789,13 +666,7 @@ def price_check(docs_tier, catalog_entry):
     return "match" if compared else None
 
 
-def parse_privacy(markdown):
-    """{norm(name): {training, retention, zdr, note_key}} + {note_key: {label, text}}.
-
-    The docs carry a Privacy table (data retention, plus model training on older
-    pages) with per-model footnotes; both feed the ZDR column in the plugin.
-    `training` is None when the table has no training column.
-    """
+def parse_privacy(markdown: str):
     rows, notes = {}, {}
     if not markdown:
         return rows, notes
@@ -838,12 +709,10 @@ def parse_privacy(markdown):
     return rows, notes
 
 
-def announcement_for(model_id):
+def announcement_for(model_id: str):
     for item in ANNOUNCEMENTS:
         if norm(item["match"]) != norm(model_id):
             continue
-        # A time-boxed announcement carries an 'ends' calendar day: once it has
-        # passed, the item is skipped here, so a dead offer cannot render forever.
         ends = item.get("ends")
         if ends:
             try:
@@ -855,7 +724,7 @@ def announcement_for(model_id):
     return None
 
 
-def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None, endpoint=None):
+def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None, endpoint=None) -> dict:
     entry = docs.get(norm(model_id))
     catalog_entry = catalog.get(model_id) or {}
     listed = (endpoint or {}).get(model_id)
@@ -874,13 +743,7 @@ def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None
         "req_week": (entry or {}).get("req_week"),
         "req_month": (entry or {}).get("req_month"),
         "context": (listed or {}).get("context") or catalog_entry.get("context"),
-        # models.dev registry release date, null when the registry has none: the
-        # key is always present so the payload shape stays stable.
         "released": release_for(model_id, releases or {}) or (listed or {}).get("released"),
-        # The per-model badge carries the SAME expiry gate as the top-of-page
-        # promo list: a label whose end date has passed ships as None here, so a
-        # dead offer cannot survive as a row badge either. A label with no
-        # recognisable end date is still treated as live (see promo_end_date).
         "promo": _live_promo((entry or {}).get("promo")),
         "in_docs": bool(entry),
         "price_source": "docs",
@@ -902,15 +765,11 @@ def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None
         ],
     }
     if listed and listed.get("input") is not None:
-        # The model list API is OpenCode's own per-model record: it outranks the
-        # docs tables (when the page has any) and the catalog. A list that carries
-        # only IDs (an older mirror) falls through to those instead.
         record.update({field: listed.get(field) for field in PRICE_FIELDS})
         record.update({"price_source": "api", "price_check": price_check(listed, catalog_entry)})
         if listed.get("tiers"):
             record["tiers"] = listed["tiers"]
     elif not entry and catalog_entry:
-        # The docs have no row yet: price it from the live catalog and say so.
         record.update({
             "input": catalog_entry.get("input"),
             "output": catalog_entry.get("output"),
@@ -958,7 +817,6 @@ def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None
             "cap_usd": announcement["cap_usd"],
         }
         if announcement["cap_usd"] is not None and record.get("cap_source") != "api":
-            # Announced by OpenCode, not in the docs: take the cap and label it.
             record["monthly_usd"] = announcement["cap_usd"]
             record["monthly_before_usd"] = None
             record["cap_source"] = "announcement"
@@ -967,7 +825,7 @@ def build_model(model_id, docs, catalog, privacy=None, notes=None, releases=None
     return record
 
 
-def sort_models(records):
+def sort_models(records: list) -> list:
     def key(record):
         cap = record.get("monthly_usd")
         published = record.get("in_docs") or record.get("price_source") == "api"
@@ -977,97 +835,8 @@ def sort_models(records):
     return sorted(records, key=key)
 
 
-def prune_spools():
-    """Drop spool files older than SPOOL_TTL_S so a crashed run leaves no litter."""
-    try:
-        cutoff = time.time() - SPOOL_TTL_S
-        for path in SPOOL_DIR.glob(SPOOL_PREFIX + "*" + SPOOL_SUFFIX):
-            try:
-                if path.stat().st_mtime < cutoff:
-                    path.unlink()
-            except OSError:
-                pass
-    except OSError:
-        pass
-
-
-def write_spool(text):
-    """Park a payload that does not fit in one stdout, and say how many slices it is.
-
-    shell.exec hands the renderer only the LAST 4000 characters of stdout, so the
-    gzipped form is the fallback; when even that is too long the text goes to a file
-    NAMED FOR A HASH OF ITS OWN BYTES, and the plugin reads it back with
-    `--part N --id <hex>`. The per-run name is what keeps two concurrent runs from
-    overwriting each other's slices. Returns {"parts": N, "id": hex}, or None when
-    the file cannot be written (the caller then says so instead of printing a
-    payload that would arrive truncated).
-    """
-    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
-    spool = SPOOL_DIR / (SPOOL_PREFIX + digest + SPOOL_SUFFIX)
-    try:
-        spool.parent.mkdir(parents=True, exist_ok=True)
-        prune_spools()
-        spool.write_text(text, encoding="utf-8")
-    except OSError:
-        return None
-    return {"parts": (len(text) + SPOOL_PART_CHARS - 1) // SPOOL_PART_CHARS, "id": digest}
-
-
-def print_part(index, spool_id):
-    """Print slice `index` of the spooled payload: no newline, no decoration."""
-    if not re.fullmatch(r"[0-9a-f]{16}", spool_id or ""):
-        print(json.dumps({"ok": False, "error": "bad spool id"}, separators=(",", ":")))
-        return 1
-    path = SPOOL_DIR / (SPOOL_PREFIX + spool_id + SPOOL_SUFFIX)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        print(json.dumps({"ok": False, "error": "no spooled payload: %s" % exc}, separators=(",", ":")))
-        return 1
-    start = index * SPOOL_PART_CHARS
-    sys.stdout.write(text[start:start + SPOOL_PART_CHARS])
-    return 0
-
-
-def emit(payload):
-    """One line of JSON on stdout, small enough to survive the gateway.
-
-    `shell.exec` hands the renderer only the LAST 4000 characters of stdout
-    (tui_gateway/methods_tools.py), and the full catalog is ~24 KB, so a large
-    payload travels gzipped and base64-encoded as {"ok":...,"gzip":"..."} and the
-    plugin inflates it. Past STDOUT_HARD_LIMIT even that is too long: the text is
-    spooled to a per-run file and announced as {"ok":...,"spool":{"parts":N,"id":hex}},
-    which the plugin joins from N `--part N --id <hex>` calls. Small payloads stay
-    plain JSON, which keeps the script usable straight from a terminal.
-    """
-    line = json.dumps(payload, separators=(",", ":"))
-    if len(line) <= STDOUT_PLAIN_LIMIT:
-        return line
-    # GzipFile, not gzip.compress(mtime=...): the mtime keyword needs Python 3.8
-    # and this script is documented as stdlib-only on any python3.
-    buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as fh:
-        fh.write(line.encode("utf-8"))
-    packed = base64.b64encode(buf.getvalue()).decode("ascii")
-    # shell.exec redacts stdout before handing back the last 4000 chars. Its JWT
-    # pass is gated on the literal 'eyJ' and masks eyJ+<10 chars> as a token, so a
-    # random gzip envelope hits it about 1% of runs and arrives as invalid base64
-    # (the renderer's atob then throws). Break that literal with a space: the
-    # plugin strips whitespace before decoding, so the bytes round-trip exactly.
-    packed = packed.replace("eyJ", "ey J")
-    out = json.dumps({"ok": payload.get("ok"), "gzip": packed}, separators=(",", ":"))
-    if len(out) <= STDOUT_HARD_LIMIT:
-        return out
-    spool = write_spool(out)
-    if not spool:
-        return json.dumps({"ok": False, "error": "payload too large to ship"}, separators=(",", ":"))
-    return json.dumps(
-        {"ok": payload.get("ok"), "spool": {"parts": spool["parts"], "id": spool["id"], "bytes": len(out)}},
-        separators=(",", ":"),
-    )
-
-
-def main():
+def get_models_payload() -> dict:
+    """Fetch and merge all OpenCode Go model sources into one dict."""
     errors = []
     endpoint, base, api_error, api_authed = api_models()
     if api_error:
@@ -1088,7 +857,6 @@ def main():
     if endpoint:
         served = list(endpoint)
     else:
-        # No API answer: fall back to the live catalog so the table still works.
         served = sorted(catalog)
 
     releases = registry_index()
@@ -1096,13 +864,13 @@ def main():
         build_model(model_id, docs, catalog, privacy, privacy_notes, releases, endpoint)
         for model_id in served
     ]
-    served_keys = set(norm(model_id) for model_id in served)
-    referenced_notes = set(
+    served_keys = {norm(model_id) for model_id in served}
+    referenced_notes = {
         record["privacy"]["note_key"]
         for record in records
         if record.get("privacy") and record["privacy"].get("note_key")
-    )
-    known_docs_keys = set(norm(k) for k in catalog)
+    }
+    known_docs_keys = {norm(k) for k in catalog}
     doc_only = [
         {
             "name": entry.get("name") or key,
@@ -1112,8 +880,9 @@ def main():
         if key not in served_keys and key not in known_docs_keys
     ]
 
-    ok = bool(records)
-    payload = {
+    sorted_records = sort_models(records)
+    ok = bool(sorted_records)
+    return {
         "ok": ok,
         "error": None if ok else (errors[0] if errors else "no model data"),
         "fetched_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -1122,12 +891,12 @@ def main():
         "plan": plan_info(markdown) if markdown else {},
         "promos": docs_promos(docs, served_keys=served_keys),
         "counts": {
-            "served": len(records),
-            "with_caps": len([r for r in records if r.get("monthly_usd") is not None]),
-            "catalog_mismatch": len([r for r in records if r.get("price_check") == "differs"]),
-            "price_from_catalog": len([r for r in records if r.get("price_source") == "catalog"]),
+            "served": len(sorted_records),
+            "with_caps": len([r for r in sorted_records if r.get("monthly_usd") is not None]),
+            "catalog_mismatch": len([r for r in sorted_records if r.get("price_check") == "differs"]),
+            "price_from_catalog": len([r for r in sorted_records if r.get("price_source") == "catalog"]),
         },
-        "models": sort_models(records),
+        "models": sorted_records,
         "announcements": [
             {
                 "model_key": record["id"],
@@ -1138,7 +907,7 @@ def main():
                 "ends": record["announcement"].get("ends"),
                 "cap_usd": record["announcement"]["cap_usd"],
             }
-            for record in sort_models(records)
+            for record in sorted_records
             if record.get("announcement")
         ],
         "privacy_notes": [
@@ -1149,8 +918,6 @@ def main():
         "docs_only": doc_only,
         "sources": {
             "api": bool(endpoint),
-            # False when the list is the public one (no key, or the keyed request
-            # failed), so it may include models this workspace cannot use.
             "api_keyed": api_authed,
             "docs": bool(markdown),
             "catalog": bool(catalog),
@@ -1158,16 +925,3 @@ def main():
         },
         "errors": errors,
     }
-    print(emit(payload))
-
-
-if __name__ == "__main__":
-    try:
-        # `--part N` reads back a spooled payload (see emit) and never touches the
-        # network, so it must not go through main().
-        if len(sys.argv) > 2 and sys.argv[1] == "--part":
-            spool_id = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--id" else ""
-            sys.exit(print_part(int(sys.argv[2]), spool_id))
-        main()
-    except Exception as exc:   # a traceback leaves the plugin with no JSON at all
-        print(json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))

@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""OpenCode Go usage snapshot for the Hermes desktop 'opencode-usage' plugin.
+"""OpenCode Go usage snapshot for the Usage Kit dashboard API.
 
 Reports EVERY OpenCode Go key it can find, so an account with more than one
 credential (a credential pool with a second key) shows each key's own quota
@@ -17,34 +16,12 @@ Keys are discovered from two places, in this order:
      (OPENCODE_GO_API_KEY_2, _3, ...). Anything already covered by (1) is
      skipped, so this only ADDS keys the pool does not know about.
 
-Nothing here assumes how a key is named: labels are taken from the pool row, and
-a pool row whose secret this script cannot read is reported as such rather than
-guessed at. A key value is never printed. ONE line of JSON goes to stdout.
-
-Payload shape:
-
-    {
-      "ok": true,
-      "fetched_at": "...",
-      "source": "https://opencode.ai/zen/go/v1/usage",
-      "plan": "OpenCode Go",
-      "keys": [ {"index","label","priority","source","pool_status","active",
-                 "benched","benched_until","ok","error","windows": {...}}, ... ],
-      "windows": {...},   # the key in use, else the first key with data; older
-                          # callers and the status-bar chip read this one
-      "error": null
-    }
-
-Stdlib only: runs under any python3 on the gateway.
-
-Usage:
-    python3 opencode_go_usage.py
+A key value is never returned or logged.
 """
 
-import base64
+from __future__ import annotations
+
 import datetime as dt
-import gzip
-import io
 import json
 import os
 import sys
@@ -57,30 +34,21 @@ from pathlib import Path
 USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
 TIMEOUT = 20
 MAX_CONCURRENT_PROBES = 3
-# shell.exec hands back only the LAST 4000 chars of stdout, so anything larger
-# ships gzipped+base64 as {"ok":true,"gzip":"<b64>"} and is inflated by the
-# plugin (same contract as opencode_go_models.py).
-STDOUT_PLAIN_LIMIT = 3500
-# Absolute ceiling for one stdout line; shell.exec keeps only the last 4000
-# characters, so anything past this is silently cut in half. Fail instead.
-STDOUT_HARD_LIMIT = 3900
-# The provider whose keys this plugin reports. `opencode-go` is the name Hermes
-# uses; the alternates absorb a differently spelled pool entry (the comparison
-# strips '-' and '_'), and non-Go providers are ignored.
 POOL_PROVIDER = "opencode-go"
 POOL_PROVIDER_COMPACT = "opencodego"
 PRIMARY_ENV = "OPENCODE_GO_API_KEY"
 ENV_SIBLING_LIMIT = 9
+
 # Pool statuses/reasons meaning "not serving right now": the gateway benched this
-# key after a failure. Anything else (None, 'ok', ...) counts as usable. Status
-# values are matched loosely (lowercased) so a renamed one still reads.
+# key after a failure. Anything else (None, 'ok', ...) counts as usable.
 BENCHED_STATUSES = {
     "exhausted", "invalid", "disabled", "revoked", "failed", "error",
     "unauthorized", "forbidden", "rate_limited", "quota_exceeded",
 }
 BENCHED_REASONS = {"rate_limit", "quota", "quota_exceeded", "auth", "unauthorized", "invalid"}
+
 # opencode.ai answers 403 to a default python-urllib user agent; identify.
-USER_AGENT = "hermes-desktop-plugin/1.0 (+https://hermes-agent.nousresearch.com)"
+USER_AGENT = "hermes-desktop-plugin/2.0 (+https://hermes-agent.nousresearch.com)"
 
 # Window label + nominal length. The lengths are what OpenCode documents
 # (5-hour rolling, calendar week, monthly from the subscription date); they are
@@ -92,14 +60,21 @@ WINDOWS = (
 )
 
 
-def hermes_home() -> str:
-    if os.environ.get("HERMES_HOME"):
-        return os.environ["HERMES_HOME"]
+def hermes_home() -> Path:
+    """Resolve the active Hermes home (profile-aware inside the gateway)."""
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except ImportError:
+        pass
+    override = os.environ.get("HERMES_HOME")
+    if override:
+        return Path(override)
     if sys.platform == "win32":
         local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
         base = Path(local_appdata) if local_appdata else Path.home() / "AppData" / "Local"
-        return str(base / "hermes")
-    return str(Path.home() / ".hermes")
+        return base / "hermes"
+    return Path.home() / ".hermes"
 
 
 def safe_label(value) -> str:
@@ -113,22 +88,18 @@ def heartbeat(line: str) -> None:
     """Append one line per call so 'is the desktop plugin actually polling?' is
     answerable from the gateway. Best-effort: never break the snapshot."""
     try:
-        path = os.path.join(hermes_home(), "logs", "opencode-usage-plugin.log")
+        path = str(hermes_home() / "logs" / "opencode-usage-plugin.log")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
             if os.path.getsize(path) > 200_000:
                 with open(path, "r", encoding="utf-8", errors="replace") as fh:
                     keep = fh.readlines()[-200:]
-                # Replace atomically so a concurrent poll's append is never lost to
-                # a truncate-then-rewrite race (the temp lives in the same dir).
                 tmp = path + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as fh:
                     fh.writelines(keep)
                 os.replace(tmp, path)
         except OSError:
             pass
-        # 0600: the line carries credential labels, so do not leave it world
-        # readable under a default umask.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
@@ -144,34 +115,32 @@ def env_lookup(var: str) -> str:
     if value:
         return value
     try:
-        # utf-8-sig: a BOM (Notepad, PowerShell Out-File) would otherwise hide the
-        # FIRST variable, because str.strip() does not remove U+FEFF.
-        with open(os.path.join(hermes_home(), ".env"), "r", encoding="utf-8-sig", errors="replace") as fh:
+        with open(hermes_home() / ".env", "r", encoding="utf-8-sig", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 name, _, raw = line.partition("=")
                 name = name.strip()
-                if name.startswith("export "):   # `export KEY=value` is a valid line
+                if name.startswith("export "):
                     name = name[7:].strip()
                 if name == var:
                     value = raw.strip().strip('"').strip("'")
                     if not raw.strip().startswith(('"', "'")):
-                        value = value.split(" #", 1)[0].strip()   # KEY=abc # note
+                        value = value.split(" #", 1)[0].strip()
                     return value
     except OSError:
         pass
     return ""
 
 
-def env_key_names() -> list:
+def env_key_names() -> list[str]:
     """Every .env variable a Go key may live under: the canonical name plus the
     numbered siblings Hermes accepts for extra credentials."""
     names = [PRIMARY_ENV]
-    found = set()
+    found: set[str] = set()
     try:
-        with open(os.path.join(hermes_home(), ".env"), "r", encoding="utf-8-sig", errors="replace") as fh:
+        with open(hermes_home() / ".env", "r", encoding="utf-8-sig", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if line.startswith("export "):
@@ -184,17 +153,15 @@ def env_key_names() -> list:
     except OSError:
         pass
     for n in range(2, ENV_SIBLING_LIMIT + 1):
-        found.add("%s_%d" % (PRIMARY_ENV, n))
+        found.add(f"{PRIMARY_ENV}_{n}")
     names.extend(sorted(found, key=lambda s: int(s.rsplit("_", 1)[1])))
     return names
 
 
-def load_pool() -> list:
-    """The credential_pool rows for opencode-go ([] when absent/unreadable). The
-    canonical provider name wins; a differently spelled one is accepted so a
-    renamed pool still reports."""
+def load_pool() -> list[dict]:
+    """The credential_pool rows for opencode-go ([] when absent/unreadable)."""
     try:
-        with open(os.path.join(hermes_home(), "auth.json"), "r", encoding="utf-8-sig", errors="replace") as fh:
+        with open(hermes_home() / "auth.json", "r", encoding="utf-8-sig", errors="replace") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return []
@@ -215,8 +182,7 @@ def load_pool() -> list:
 
 def resolve_key(entry: dict) -> str:
     """The secret for one pool row: the row's own token, else the variable its
-    source names. A row we cannot read yields '' -- never the primary key, which
-    would put one key's numbers under another key's name."""
+    source names. Never falls back to another key."""
     for field in ("access_token", "secret"):
         token = entry.get(field)
         if isinstance(token, str) and token.strip():
@@ -227,13 +193,12 @@ def resolve_key(entry: dict) -> str:
     return ""
 
 
-def collect_entries() -> list:
+def collect_entries() -> list[dict]:
     """One row per discoverable key, pool rows first (highest priority first),
     then any extra .env keys the pool does not carry. Identical secrets collapse
-    to a single row. A single-key host ends up with exactly one row, so it
-    behaves as it always has."""
-    rows = []
-    seen = set()
+    to a single row."""
+    rows: list[dict] = []
+    seen: set[str] = set()
     for index, entry in enumerate(load_pool()):
         key = resolve_key(entry)
         if key and key in seen:
@@ -242,7 +207,7 @@ def collect_entries() -> list:
             seen.add(key)
         rows.append({
             "index": index,
-            "label": entry.get("label") or ("key %d" % index),
+            "label": entry.get("label") or f"key {index}",
             "priority": entry.get("priority"),
             "source": entry.get("source"),
             "pool_status": entry.get("last_status"),
@@ -277,6 +242,16 @@ def collect_entries() -> list:
     return rows
 
 
+def usable_key_count() -> int:
+    """Number of readable OpenCode Go keys (never exposes key material)."""
+    return sum(1 for row in collect_entries() if row.get("key"))
+
+
+def has_any_key() -> bool:
+    """True when at least one readable OpenCode Go key exists on the gateway."""
+    return usable_key_count() > 0
+
+
 def parse_iso(value):
     if not value:
         return None
@@ -293,17 +268,13 @@ def parse_iso(value):
 
 
 def parse_moment(value):
-    """A timestamp as the pool writes it: a unix epoch number, else an ISO
-    string. None when neither parses."""
+    """A timestamp as the pool writes it: a unix epoch number, else an ISO string."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str) and value.strip().replace(".", "", 1).isdigit():
         value = float(value.strip())
     if isinstance(value, (int, float)):
         stamp = float(value)
-        # Milliseconds and microseconds are common. Returning None here reads as
-        # "permanently benched" downstream, so try the sane divisors before
-        # giving up rather than rejecting a valid instant.
         for divisor in (1.0, 1000.0, 1000000.0):
             try:
                 return dt.datetime.fromtimestamp(stamp / divisor, dt.timezone.utc)
@@ -318,9 +289,7 @@ def iso(value: dt.datetime) -> str:
 
 
 def bench_info(row: dict, now: dt.datetime):
-    """(benched, until) for one pool row. A benched key is not the one serving
-    traffic; once its cooldown has elapsed the gateway may pick it again, so it
-    stops counting as benched."""
+    """(benched, until) for one pool row."""
     status = str(row.get("pool_status") or "").strip().lower()
     reason = str(row.get("failure_reason") or "").strip().lower()
     if status not in BENCHED_STATUSES and reason not in BENCHED_REASONS:
@@ -332,12 +301,11 @@ def bench_info(row: dict, now: dt.datetime):
 
 
 def window_start(resets_at: dt.datetime, key: str):
-    """When the current window began, from the reset instant (None when unknown)."""
+    """When the current window began, from the reset instant."""
     if key == "rolling":
         return resets_at - dt.timedelta(hours=5)
     if key == "weekly":
         return resets_at - dt.timedelta(days=7)
-    # Monthly resets one calendar month after the subscription anniversary.
     month = 12 if resets_at.month == 1 else resets_at.month - 1
     year = resets_at.year - 1 if resets_at.month == 1 else resets_at.year
     try:
@@ -374,14 +342,10 @@ def build_window(key: str, label: str, length_s, raw: dict, now: dt.datetime) ->
     row["window_start"] = iso(start) if start else None
     row["window_seconds"] = total
 
-    # Elapsed share of the window: always shown (it's a fact, not a forecast).
     if start is not None and total and total > 0:
         elapsed = min(max((now - start).total_seconds(), 0.0), float(total))
         row["elapsed_percent"] = round(elapsed / total * 100.0, 1)
 
-        # Pace is a FORECAST, so it needs a sample worth extrapolating: at least
-        # an hour in and 5% of the window, else a 30-day window 13 hours old
-        # projects pure noise.
         if percent is not None and elapsed >= 3600 and elapsed / total >= 0.05:
             rate = percent / elapsed
             projected = min(999.0, rate * total)
@@ -418,45 +382,26 @@ def probe(key: str, now: dt.datetime):
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             payload = json.loads(response.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
-        hint = {401: "API key rejected", 403: "no Go subscription on this key"}.get(exc.code, "HTTP %s" % exc.code)
+        hint = {401: "API key rejected", 403: "no Go subscription on this key"}.get(exc.code, f"HTTP {exc.code}")
         return False, {}, hint, exc.code
     except Exception as exc:  # network, DNS, timeout, bad JSON
-        return False, {}, "%s: %s" % (type(exc).__name__, exc), None
+        return False, {}, f"{type(exc).__name__}: {exc}", None
     windows = windows_for(payload, now)
     if not windows:
         return False, {}, "usage endpoint returned no windows", None
     return True, windows, None, None
 
 
-def probe_keys(keys: list, now: dt.datetime) -> list:
+def probe_keys(keys: list[str], now: dt.datetime) -> list:
     if len(keys) == 1:
         return [probe(keys[0], now)]
-    # map keeps pool order even when a lower-priority request finishes first.
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_PROBES) as executor:
         return list(executor.map(probe, keys, repeat(now)))
 
 
-def emit(payload: dict) -> None:
-    """ONE line of JSON. Gzipped+base64 when the plain form would be cut off by
-    shell.exec's 4000-char stdout tail."""
-    text = json.dumps(payload)
-    if len(text) <= STDOUT_PLAIN_LIMIT:
-        print(text)
-        return
-    # GzipFile, not gzip.compress(mtime=...): the mtime keyword needs Python 3.8
-    # and this script claims "any python3". Bytes are identical (mtime pinned 0).
-    buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as fh:
-        fh.write(text.encode("utf-8"))
-    line = json.dumps({"ok": payload.get("ok", True), "gzip": base64.b64encode(buf.getvalue()).decode("ascii")})
-    if len(line) > STDOUT_HARD_LIMIT:
-        print(json.dumps({"ok": False, "error": "payload too large to ship"}))
-        return
-    print(line)
-
-
-def main() -> int:
-    now = dt.datetime.now(dt.timezone.utc)
+def get_usage_snapshot(now: dt.datetime | None = None) -> dict:
+    """Build the OpenCode Go usage snapshot dict for the REST API."""
+    now = now or dt.datetime.now(dt.timezone.utc)
     rows = collect_entries()
     skipped_keys = [
         {
@@ -470,8 +415,8 @@ def main() -> int:
     ]
     usable = [r for r in rows if r["key"]]
     if not usable:
-        heartbeat("%s no-key" % iso(now))
-        emit({
+        heartbeat(f"{iso(now)} no-key")
+        return {
             "ok": False,
             "fetched_at": iso(now),
             "source": USAGE_URL,
@@ -481,13 +426,12 @@ def main() -> int:
             "skipped_keys": skipped_keys,
             "windows": {},
             "error": "no usable OpenCode Go key found (checked the credential pool and .env)",
-        })
-        return 0
+        }
 
     # Which key is serving? The highest-priority row the gateway has not benched:
     # that is where the next request goes. If every row is benched, the first one
-    # still leads the fallback chain, so name it rather than inventing an answer.
-    active_at = len(usable) - 1
+    # still leads the fallback chain, so name it (index 0) rather than the last one.
+    active_at = 0
     for position, row in enumerate(usable):
         benched, _until = bench_info(row, now)
         if not benched:
@@ -500,7 +444,7 @@ def main() -> int:
         benched, until = bench_info(row, now)
         base = {
             "index": row["index"],
-            "ordinal": position + 1,  # display position; the plugin names keys 'Key N'
+            "ordinal": position + 1,
             "label": row["label"],
             "priority": row["priority"],
             "source": row["source"],
@@ -523,9 +467,6 @@ def main() -> int:
                 entry_out["status"] = status
         keys_out.append(entry_out)
 
-    # `windows` is what the status-bar chip reads. Point it at the key in use
-    # (else the first key that returned data) so a benched top-priority key can
-    # never make the chip report numbers nobody is spending.
     primary = {}
     if 0 <= active_at < len(keys_out) and keys_out[active_at].get("windows"):
         primary = keys_out[active_at]["windows"]
@@ -535,7 +476,7 @@ def main() -> int:
                 primary = entry["windows"]
                 break
 
-    emit({
+    payload = {
         "ok": bool(primary),
         "fetched_at": iso(now),
         "source": USAGE_URL,
@@ -545,7 +486,7 @@ def main() -> int:
         "skipped_keys": skipped_keys,
         "windows": primary,
         "error": None if primary else "usage endpoint returned no windows",
-    })
+    }
     active_label = keys_out[active_at]["label"] if 0 <= active_at < len(keys_out) else "?"
     heartbeat("%s ok active=%s %s" % (
         iso(now),
@@ -554,12 +495,4 @@ def main() -> int:
             "%s:%s" % (w, (k["windows"].get(w) or {}).get("used_percent"))
             for w in ("rolling", "weekly", "monthly"))) for k in keys_out) or "no-windows",
     ))
-    return 0
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as exc:   # a traceback leaves the plugin with no JSON at all
-        print(json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))
-        sys.exit(0)
+    return payload

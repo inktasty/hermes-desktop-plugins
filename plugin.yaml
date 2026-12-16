@@ -1,0 +1,18 @@
+name: usage-kit
+version: 2.0.0
+description: DeepSeek peak-rate chip, OpenCode Go usage page and chip, and session-usage cost chip for Hermes Desktop.
+author: inktasty
+license: MIT
+homepage: https://github.com/inktasty/hermes-desktop-plugins
+requires_hermes: ">=1.0.4"
+kind: standalone
+
+optional_env:
+  - name: OPENCODE_GO_API_KEY
+    description: OpenCode Go API key for the Usage Kit OpenCode Go page and chip (extra pool keys supported via credential pool or _2, _3...)
+    url: https://opencode.ai/docs/go/
+    secret: true
+
+provides_tools: []
+provides_hooks: []
+capabilities: []
