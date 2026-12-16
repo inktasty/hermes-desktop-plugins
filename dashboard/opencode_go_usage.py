@@ -361,6 +361,23 @@ def windows_for(payload: dict, now: dt.datetime) -> dict:
     return windows
 
 
+def _probe_failure(exc: Exception) -> str:
+    """Map a probe exception to a short, non-sensitive reason."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return {401: "API key rejected", 403: "no Go subscription on this key"}.get(
+            exc.code, f"HTTP {exc.code}"
+        )
+    if isinstance(exc, TimeoutError):
+        return "timed out"
+    if isinstance(exc, urllib.error.URLError):
+        if isinstance(getattr(exc, "reason", None), TimeoutError):
+            return "timed out"
+        return "network error"
+    if isinstance(exc, json.JSONDecodeError):
+        return "invalid response"
+    return "network error"
+
+
 def probe(key: str, now: dt.datetime):
     """One usage call for one key. Returns (ok, windows, error, http_status)."""
     request = urllib.request.Request(
@@ -375,10 +392,9 @@ def probe(key: str, now: dt.datetime):
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             payload = json.loads(response.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
-        hint = {401: "API key rejected", 403: "no Go subscription on this key"}.get(exc.code, f"HTTP {exc.code}")
-        return False, {}, hint, exc.code
+        return False, {}, _probe_failure(exc), exc.code
     except Exception as exc:  # network, DNS, timeout, bad JSON
-        return False, {}, f"{type(exc).__name__}: {exc}", None
+        return False, {}, _probe_failure(exc), None
     windows = windows_for(payload, now)
     if not windows:
         return False, {}, "usage endpoint returned no windows", None
@@ -403,7 +419,7 @@ def probe_keys(keys: list[str], now: dt.datetime) -> list[tuple]:
         try:
             results.append(future.result())
         except Exception as exc:
-            results.append((False, {}, f"{type(exc).__name__}: {exc}", None))
+            results.append((False, {}, _probe_failure(exc), None))
     return results
 
 

@@ -356,9 +356,36 @@ class DashboardModuleTests(unittest.TestCase):
         self.assertEqual([key["index"] for key in keys if key["active"]], [1])
         self.assertEqual((keys[1]["ok"], keys[1]["error"], keys[1]["status"]),
                          (False, "API key rejected", 401))
-        self.assertEqual((keys[2]["ok"], keys[2]["error"]), (False, "TimeoutError: synthetic slow request"))
+        self.assertEqual((keys[2]["ok"], keys[2]["error"]), (False, "timed out"))
         self.assertEqual([key["ok"] for key in keys], [True, False, False, True, True])
         self.assertEqual(result["windows"], keys[0]["windows"])
+
+    def test_usage_probe_errors_hide_raw_exception_text(self):
+        rows = [dict(index=0, label="Synthetic", priority=0, source="manual",
+                     pool_status=None, key="test-key")]
+
+        def explode(request, timeout):
+            raise RuntimeError("internal detail upstream:443")
+
+        with patch.object(self.usage, "collect_entries", return_value=rows), \
+             patch.object(self.usage, "heartbeat"), \
+             patch.object(self.usage.urllib.request, "urlopen", side_effect=explode):
+            result = self.usage.get_usage_snapshot()
+        self.assertFalse(result["keys"][0]["ok"])
+        self.assertEqual(result["keys"][0]["error"], "network error")
+        raw = json.dumps(result)
+        self.assertNotIn("RuntimeError", raw)
+        self.assertNotIn("internal detail", raw)
+
+        def slow(request, timeout):
+            raise TimeoutError("dial tcp upstream:443: i/o timeout")
+
+        with patch.object(self.usage, "collect_entries", return_value=rows), \
+             patch.object(self.usage, "heartbeat"), \
+             patch.object(self.usage.urllib.request, "urlopen", side_effect=slow):
+            result = self.usage.get_usage_snapshot()
+        self.assertEqual(result["keys"][0]["error"], "timed out")
+        self.assertNotIn("dial tcp", json.dumps(result))
 
     # -- announcement expiry ----------------------------------------------
 

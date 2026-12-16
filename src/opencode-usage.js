@@ -75,6 +75,15 @@ function displayName(k, position) {
   return 'Key ' + keyId(k, position)
 }
 
+function keyFailureText(k) {
+  const status = Number(k && k.status)
+  const raw = String((k && k.error) || '')
+  if (status === 401 || /API key rejected/i.test(raw)) return 'API key rejected.'
+  if (status === 403 || /subscription/i.test(raw)) return 'No Go subscription on this key.'
+  if (/timed out|network error|invalid response|^HTTP \d+|no windows/i.test(raw)) return 'OpenCode did not answer.'
+  return k && k.ok === false ? 'OpenCode did not answer.' : 'No usage data for this key.'
+}
+
 function windowList(snap) {
   if (!snap || !snap.windows) return []
   return WINDOW_ORDER.map(key => snap.windows[key]).filter(Boolean)
@@ -968,7 +977,7 @@ function KeyBlock({ k, now, settings, position }) {
         ? (failed
             ? jsx('div', {
                 className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
-                children: 'No usage data for this key.'
+                children: keyFailureText(k)
               })
             : jsx('div', {
                 className: 'grid gap-6 sm:grid-cols-3',
@@ -1459,6 +1468,13 @@ function registerOpencodeUsage(ctx) {
         return
       }
       $snap.set(snap)
+      const failedKeys = Array.isArray(snap.keys) ? snap.keys.filter(k => k && k.error) : []
+      for (const [i, key] of failedKeys.entries()) {
+        console.error(
+          '[usage-kit] key ' + keyId(key, i + 1) + ' failed: ' + String(key.error) +
+          (key.status != null ? ' (status ' + key.status + ')' : '')
+        )
+      }
       const fetched = parseMs(snap.fetched_at)
       const isStale = snap.stale === true
       $updatedAt.set(isStale ? (fetched == null ? Date.now() : fetched) : Date.now())

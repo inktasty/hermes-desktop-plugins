@@ -1369,6 +1369,47 @@ async function testOpencodeUsageFull() {
       c.disposers.forEach(d => d())
     }
 
+    // Per-key failures: plain short reason on screen, raw detail to console.error
+    {
+      const m = await loadPlugin()
+      const logs = []
+      const prevErr = console.error
+      console.error = msg => logs.push(String(msg))
+      const badKeys = [
+        { index: 0, ordinal: 1, label: 'bad-auth', priority: 0, source: 'env:BAD_1', pool_status: 'ok', active: true, benched: false, benched_until: null, ok: false, windows: {}, error: 'API key rejected', status: 401 },
+        { index: 1, ordinal: 2, label: 'bad-sub', priority: 1, source: 'env:BAD_2', pool_status: 'ok', active: false, benched: false, benched_until: null, ok: false, windows: {}, error: 'no Go subscription on this key', status: 403 },
+        { index: 2, ordinal: 3, label: 'bad-net', priority: 2, source: 'env:BAD_3', pool_status: 'ok', active: false, benched: false, benched_until: null, ok: false, windows: {}, error: 'HTTP 502', status: 502 },
+        { index: 3, ordinal: 4, label: 'bad-timeout', priority: 3, source: 'env:BAD_4', pool_status: 'ok', active: false, benched: false, benched_until: null, ok: false, windows: {}, error: 'timed out' }
+      ]
+      const failedSnap = { ...makeSnapshot(now), keys: badKeys, usable_keys: badKeys.length }
+      const c = captureCtx({
+        restHandler: async p => {
+          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p === '/opencode/usage') return failedSnap
+          if (p === '/opencode/models') return modelsPayload
+          return { ok: true }
+        }
+      })
+      m.mod.register(c.ctx)
+      await settle()
+      const failedPage = render(c.contributions.find(x => x.id === 'page').render)
+      check('per-key failure: plain reasons appear on screen',
+        failedPage.text.includes('API key rejected.') &&
+        failedPage.text.includes('No Go subscription on this key.') &&
+        failedPage.text.includes('OpenCode did not answer.'),
+        failedPage.text)
+      check('per-key failure: raw server error and HTTP status stay off screen',
+        !failedPage.text.includes('HTTP 502') && !failedPage.text.includes('no Go subscription on this key'),
+        failedPage.text)
+      check('per-key failure: raw technical detail goes to console.error',
+        logs.some(l => l.includes('HTTP 502')) &&
+        logs.some(l => l.includes('no Go subscription on this key')) &&
+        logs.some(l => l.includes('API key rejected')),
+        JSON.stringify(logs))
+      console.error = prevErr
+      c.disposers.forEach(d => d())
+    }
+
     // Stale cached snapshot: real fetched_at age, warn dot, and plain stale note
     {
       const m = await loadPlugin()
