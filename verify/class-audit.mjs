@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..')
-const PLUGIN_DIR = join(ROOT, 'desktop-plugins')
+const PLUGIN_FILE = join(ROOT, 'desktop', 'plugin.js')
 const ALLOW_FILE = join(HERE, 'class-audit-allow.txt')
 // Default to THIS machine's gateway home so the probe carries no author path.
 const SRC = process.env.DESKTOP_SRC ||
@@ -107,11 +107,7 @@ function lineOf(src, index) {
 }
 
 function pluginFiles() {
-  return readdirSync(PLUGIN_DIR, { withFileTypes: true })
-    .filter(e => e.isDirectory())
-    .map(e => join(PLUGIN_DIR, e.name, 'plugin.js'))
-    .filter(p => existsSync(p))
-    .sort()
+  return existsSync(PLUGIN_FILE) ? [PLUGIN_FILE] : []
 }
 
 function collectTokens() {
