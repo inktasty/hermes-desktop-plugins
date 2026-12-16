@@ -208,6 +208,7 @@ const DEFAULT_SETTINGS = {
   enableOpencode: true,
   enableSession: true,
   deerMode: false,
+  deepseekOnly: false,
   chipSource: 'auto',
   chipLabel: true,
   refreshSec: Math.round(POLL_MS / 1000),
@@ -229,6 +230,7 @@ export function sanitizeSettings(raw) {
   out.enableOpencode = out.enableOpencode !== false
   out.enableSession = out.enableSession !== false
   out.deerMode = out.deerMode === true
+  out.deepseekOnly = out.deepseekOnly === true
   const source = String(out.chipSource)
   if (source !== 'auto' && source !== 'combined' && !/^key:[1-9][0-9]*$/.test(source)) {
     out.chipSource = DEFAULT_SETTINGS.chipSource

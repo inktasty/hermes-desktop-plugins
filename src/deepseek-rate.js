@@ -101,7 +101,7 @@ function RateChip() {
     ? isDeepSeekModel(sessionModel)
     : pickerDecides && isDeepSeekModel(pickerModel)
 
-  if (!deepseekActive) return null
+  if (settings.deepseekOnly === true && !deepseekActive) return null
 
   const when = fmtWhen(rate.nextChangeAt, rate.at)
   const localPeak = localPeakText(rate.at)
@@ -128,7 +128,7 @@ function RateChip() {
         settings.deerMode ? jsx(DeerGlyph, {}) : null,
         jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'DeepSeek' }),
         jsx(Badge, {
-          variant: rate.peak ? 'warn' : 'success',
+          variant: deepseekActive ? (rate.peak ? 'warn' : 'success') : 'muted',
           size: 'xs',
           children: rate.peak ? 'Peak 2x' : 'Off-peak'
         })

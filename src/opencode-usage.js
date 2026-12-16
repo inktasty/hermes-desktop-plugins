@@ -1073,6 +1073,12 @@ function SettingsPanel({ settings, keys }) {
       }),
 
       jsx(ToggleRow, {
+        label: 'Only show DeepSeek chip on DeepSeek models',
+        checked: settings.deepseekOnly === true,
+        onChange: next => save({ deepseekOnly: next === true })
+      }),
+
+      jsx(ToggleRow, {
         label: 'OpenCode Go chip and page',
         checked: settings.enableOpencode !== false,
         onChange: next => save({ enableOpencode: next === true })

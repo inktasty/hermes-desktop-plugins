@@ -405,6 +405,7 @@ const DEFAULT_SETTINGS = {
   enableOpencode: true,
   enableSession: true,
   deerMode: false,
+  deepseekOnly: false,
   chipSource: 'auto',
   chipLabel: true,
   refreshSec: Math.round(POLL_MS / 1000),
@@ -426,6 +427,7 @@ export function sanitizeSettings(raw) {
   out.enableOpencode = out.enableOpencode !== false
   out.enableSession = out.enableSession !== false
   out.deerMode = out.deerMode === true
+  out.deepseekOnly = out.deepseekOnly === true
   const source = String(out.chipSource)
   if (source !== 'auto' && source !== 'combined' && !/^key:[1-9][0-9]*$/.test(source)) {
     out.chipSource = DEFAULT_SETTINGS.chipSource
@@ -646,7 +648,7 @@ function RateChip() {
     ? isDeepSeekModel(sessionModel)
     : pickerDecides && isDeepSeekModel(pickerModel)
 
-  if (!deepseekActive) return null
+  if (settings.deepseekOnly === true && !deepseekActive) return null
 
   const when = fmtWhen(rate.nextChangeAt, rate.at)
   const localPeak = localPeakText(rate.at)
@@ -673,7 +675,7 @@ function RateChip() {
         settings.deerMode ? jsx(DeerGlyph, {}) : null,
         jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'DeepSeek' }),
         jsx(Badge, {
-          variant: rate.peak ? 'warn' : 'success',
+          variant: deepseekActive ? (rate.peak ? 'warn' : 'success') : 'muted',
           size: 'xs',
           children: rate.peak ? 'Peak 2x' : 'Off-peak'
         })
@@ -2268,6 +2270,12 @@ function SettingsPanel({ settings, keys }) {
         label: 'DeepSeek chip',
         checked: settings.enableDeepseek !== false,
         onChange: next => save({ enableDeepseek: next === true })
+      }),
+
+      jsx(ToggleRow, {
+        label: 'Only show DeepSeek chip on DeepSeek models',
+        checked: settings.deepseekOnly === true,
+        onChange: next => save({ deepseekOnly: next === true })
       }),
 
       jsx(ToggleRow, {

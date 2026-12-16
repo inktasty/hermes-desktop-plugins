@@ -91,7 +91,8 @@ How updates flow:
 
 Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit: Open usage & settings`). The **Settings** section stores every choice in `ctx.storage`:
 
-- **DeepSeek peak-rate chip** — show or hide the DeepSeek status-bar chip (default: on).
+- **DeepSeek chip** — show or hide the DeepSeek status-bar chip (default: on).
+- **Only show DeepSeek chip on DeepSeek models** — when off (default), the chip stays visible and only turns coloured while a DeepSeek model is active, neutral otherwise; when on, it hides outside DeepSeek sessions.
 - **OpenCode Go chip & page** — enable or disable the OpenCode Go chip and quota/models view (default: on; chip auto-hides if no Go key is configured on the gateway).
 - **Session usage chip** — show or hide the session-cost chip and hover popover (default: on).
 - **Chip shows** *(multi-key pools only)* — `Key in use`, `Combined` (pool mean), or a specific `Key N`.

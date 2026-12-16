@@ -200,14 +200,17 @@ async function teardown(name, disposers, baseline, container) {
 
 async function testDeepseekRate({ container, state, calls, failRpc }) {
   const badge = () => container.querySelector('[data-prim="Badge"]')
-  check('deepseek-rate hidden outside DeepSeek sessions', badge() === null)
+  check('deepseek-rate default off shows neutral chip outside DeepSeek sessions',
+    badge() !== null && badge().dataset.variant === 'muted')
   await settle(() => state.model.set('gpt-4o'))
-  check('deepseek-rate non-DeepSeek model stays hidden', badge() === null)
+  check('deepseek-rate non-DeepSeek model stays neutral',
+    badge() !== null && badge().dataset.variant === 'muted')
   await settle(() => state.model.set('deepseek/deepseek-v4-pro'))
-  check('deepseek-rate DeepSeek model shows chip', badge() !== null &&
+  check('deepseek-rate DeepSeek model shows coloured chip', badge() !== null &&
     (badge().dataset.variant === 'success' || badge().dataset.variant === 'warn'))
   await settle(() => state.model.set(''))
-  check('deepseek-rate empty model hides chip again', badge() === null)
+  check('deepseek-rate empty model falls back to neutral chip',
+    badge() !== null && badge().dataset.variant === 'muted')
   await settle(() => state.model.set('deepseek/deepseek-v4-pro'))
   await settle(() => state.activeSessionId.set('synthetic-active'))
   check('deepseek-rate active-session change polls immediately', calls.some(c => (
@@ -216,7 +219,8 @@ async function testDeepseekRate({ container, state, calls, failRpc }) {
   await settle(() => state.activeSessionId.set(null))
   failRpc()
   await settle(() => state.focusedSessionId.set('synthetic-failure'))
-  check('deepseek-rate failed poll hides chip when model unknown', badge() === null)
+  check('deepseek-rate failed poll stays neutral when model is unknown',
+    badge() !== null && badge().dataset.variant === 'muted')
 }
 
 async function testSessionUsage({ container, state, calls, failRpc, setSessionPayload }) {

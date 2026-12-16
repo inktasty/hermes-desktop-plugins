@@ -531,7 +531,7 @@ async function testDeepseekRate() {
   console.error = msg => logged.push(String(msg))
   try {
     const { mod } = await loadPlugin()
-    const { ctx, contributions, disposers, storageGets } = captureCtx({
+    const { ctx, contributions, disposers, storageGets, store: capStore } = captureCtx({
       restHandler: async p => {
         if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
         return { ok: true }
@@ -595,7 +595,8 @@ async function testDeepseekRate() {
     sdk.host.state.focusedSessionId.set(null)
     sdk.host.state.model.set('anthropic/claude-sonnet')
     const nonDsOut = render(dsContrib.render)
-    check('deepseek: non-DeepSeek session renders no chip', nonDsOut.prims.length === 0 && nonDsOut.text === '', nonDsOut.text)
+    check('deepseek: default off keeps a neutral muted chip outside DeepSeek sessions',
+      primOf(nonDsOut, 'Badge')[0]?.props.variant === 'muted' && nonDsOut.text.includes('DeepSeek'), nonDsOut.text)
     sdk.host.state.model.set('deepseek/deepseek-v4')
     check('deepseek: picker atom colours a draft session with no report', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'success')
     Date.now = () => Date.UTC(2026, 8, 15, 2, 0) // Tue peak
@@ -631,7 +632,8 @@ async function testDeepseekRate() {
       sdk.host.state.model.set('deepseek/deepseek-v4')
       await timers.filter(t => t.ms === 10000).at(-1).fn()
       await settle()
-      check(mode + ' poll: non-DeepSeek session hides the chip over a DeepSeek picker', primOf(render(chip.render), 'Badge').length === 0)
+      check(mode + ' poll: non-DeepSeek session renders neutral chip over a DeepSeek picker',
+        primOf(render(chip.render), 'Badge')[0]?.props.variant === 'muted')
 
       if (mode === 'canonical') {
         check('canonical poll: session_id sent to session.stats',
@@ -695,8 +697,35 @@ async function testDeepseekRate() {
     check('deepseek: peak tooltip names windows in viewer zone', peakTip.includes(wantWindow), `want "${wantWindow}" in "${peakTip}"`)
     check('deepseek: peak tooltip says "your time" with no fixed offset', peakTip.includes('your time') && !/UTC[+-]\d|GMT[+-]\d/.test(peakTip))
 
-    // Feature toggle off hides chip & preserves hook count
+    // Visibility setting: default off shows neutral chip; on hides outside DeepSeek
+    sdk.host.state.focusedSessionId.set(null)
+    sdk.host.state.activeSessionId.set(null)
     const pageContrib = contributions.find(c => c.id === 'page')
+    const dsPage = render(pageContrib.render)
+    const onlyDsRow = primOf(dsPage, 'ToggleRow').find(p => p.props.label === 'Only show DeepSeek chip on DeepSeek models')
+    check('settings: DeepSeek visibility row exists as label-only ToggleRow',
+      Boolean(onlyDsRow) && !onlyDsRow.props.description && !onlyDsRow.props.hint)
+    const onlyDsSwitch = primOf(dsPage, 'Switch').find(p => p.props['aria-label'] === 'Only show DeepSeek chip on DeepSeek models')
+    check('settings: DeepSeek visibility toggle defaults off', Boolean(onlyDsSwitch) && onlyDsSwitch.props.checked === false)
+    sdk.host.state.model.set('anthropic/claude-sonnet')
+    onlyDsSwitch.props.onCheckedChange(true)
+    const onlyDsOut = render(dsContrib.render)
+    hookCounts.add(onlyDsOut.hooks)
+    check('deepseek: visibility toggle on hides chip outside DeepSeek sessions',
+      onlyDsOut.prims.length === 0 && onlyDsOut.text === '', onlyDsOut.text)
+    check('settings: DeepSeek visibility toggle persists in storage',
+      capStore.get('settings_v2')?.deepseekOnly === true)
+    sdk.host.state.model.set('deepseek/deepseek-v4')
+    check('deepseek: visibility toggle on still shows the coloured DeepSeek chip',
+      ['success', 'warn'].includes(primOf(render(dsContrib.render), 'Badge')[0]?.props.variant))
+    sdk.host.state.model.set('anthropic/claude-sonnet')
+    onlyDsSwitch.props.onCheckedChange(false)
+    const onlyDsOffOut = render(dsContrib.render)
+    hookCounts.add(onlyDsOffOut.hooks)
+    check('deepseek: visibility toggle back off restores the neutral chip',
+      primOf(onlyDsOffOut, 'Badge')[0]?.props.variant === 'muted')
+
+    // Feature toggle off hides chip & preserves hook count
     const dsSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'DeepSeek chip')
     check('settings: DeepSeek feature switch present', Boolean(dsSwitch))
     dsSwitch.props.onCheckedChange(false)
