@@ -2,14 +2,27 @@
 /**
  * WCAG contrast audit of the REAL desktop/plugin.js under EVERY installed theme.
  *
- * Launches the pinned headless Chromium ($AGENT_BROWSER_EXECUTABLE_PATH from
- * ~/.hermes/.env), loads verify/preview-themes.html for each theme variant,
- * walks every visible text node inside the plugin DOM, composites its computed
- * color over the effective (alpha-flattened) background, and measures contrast.
+ * Launches the pinned headless Chromium (CHROMIUM_PATH, or a common system path;
+ * the script reads no secrets and writes to verify/out/ unless CONTRAST_OUT_DIR is set),
+ * loads verify/preview-themes.html for each theme variant, walks every visible text
+ * node inside the plugin DOM, composites its computed color over the effective
+ * (alpha-flattened) background, and measures contrast.
  *
- * Exit is non-zero when a plugin-controlled text fails its bar while the
- * theme's own --ui-text-primary token passes on that same background — i.e.
- * the theme is fine and the plugin chose a too-dim token.
+ * Rule the code applies:
+ *  - Body text must reach 4.5:1 (large/bold text 3:1). A node below its bar that is
+ *    fainter than the theme's own --ui-text-tertiary by more than 0.05 is a plugin
+ *    choice failure: the plugin picked a weaker text token than the theme allows.
+ *  - Hard floor: no plugin text under 3:1 on its actual surface. When a theme's own
+ *    --ui-text-tertiary is under 3:1, the required baseline for plugin text is
+ *    --ui-text-secondary instead; text fainter than that baseline is a plugin failure.
+ *  - A failing node at or above the required baseline (tertiary normally, secondary
+ *    when tertiary is under 3:1) is theme-owned when that theme token itself is under
+ *    the bar. Failures are listed, not overridden.
+ *  - Each variant must render the expected surfaces (page, chips, error page, error
+ *    chips), the DeepSeek/Go/session chips, and at least MIN_NODES text nodes.
+ *
+ * Exit is non-zero when any plugin-chosen text fails the rule above or a required
+ * surface/chip/node-count check fails.
  *
  * Usage: node verify/contrast-check.mjs [--no-screens]
  *        node verify/themes.mjs && node verify/contrast-check.mjs
@@ -22,27 +35,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { THEMES } from './themes.generated.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const HOME = process.env.HOME || os.homedir()
-const REPORT_DIR = path.join(HOME, '.hermes/reports/hermes-desktop-plugins/screens/themes')
-fs.mkdirSync(REPORT_DIR, { recursive: true })
+const OUT_DIR = process.env.CONTRAST_OUT_DIR
+  ? path.resolve(process.env.CONTRAST_OUT_DIR)
+  : path.join(HERE, 'out')
+fs.mkdirSync(OUT_DIR, { recursive: true })
 const PREVIEW = pathToFileURL(path.join(HERE, 'preview-themes.html')).href
 const makeScreens = !process.argv.includes('--no-screens')
+const REQUIRED_SURFACES = ['page', 'chips', 'error/page', 'error/chips']
+const MIN_NODES = 120
 
-// Chromium path: process env, then gateway .env, then common CI/browser paths.
-let chromium = process.env.AGENT_BROWSER_EXECUTABLE_PATH || process.env.CHROMIUM_PATH || ''
-if (!chromium) {
-  try {
-    const env = fs.readFileSync(path.join(HOME, '.hermes/.env'), 'utf8')
-    const m = /^AGENT_BROWSER_EXECUTABLE_PATH=(.+)$/m.exec(env)
-    if (m) chromium = m[1].trim().replace(/^["']|["']$/g, '')
-  } catch { /* fall through to common paths */ }
-}
+// Chromium path: environment (CHROMIUM_PATH, then AGENT_BROWSER_EXECUTABLE_PATH), then common paths.
+let chromium = process.env.CHROMIUM_PATH || process.env.AGENT_BROWSER_EXECUTABLE_PATH || ''
 if (!chromium || !fs.existsSync(chromium)) {
   for (const candidate of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
     if (fs.existsSync(candidate)) { chromium = candidate; break }
   }
 }
-if (!chromium || !fs.existsSync(chromium)) throw new Error(`Chromium not found at ${chromium || '(unset)'}`)
+if (!chromium || !fs.existsSync(chromium)) throw new Error(`Chromium not found at ${chromium || '(unset)'}; set CHROMIUM_PATH`)
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -190,6 +199,7 @@ function auditInPage() {
   }
 
   const nodes = []
+  const surfaceCounts = {}
   for (const doc of docs) {
     const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_TEXT)
     let textNode
@@ -227,25 +237,36 @@ function auditInPage() {
 
       const primary = tokenColors['--ui-text-primary']
       const tertiary = tokenColors['--ui-text-tertiary']
+      const secondary = tokenColors['--ui-text-secondary']
       const baseline = primary ? ratio(over(primary, bg), bg) : null
       const tertiaryRatio = tertiary ? ratio(over(tertiary, bg), bg) : null
+      const secondaryRatio = secondary ? ratio(over(secondary, bg), bg) : null
+      const FLOOR = 3
+      const underTertiaryFloor = tertiaryRatio !== null && tertiaryRatio < FLOOR
+      const floorBaselineRatio = underTertiaryFloor ? secondaryRatio : tertiaryRatio
       const fail = r < bar
       const fainterThanTertiary = tertiaryRatio !== null && r < tertiaryRatio - 0.05
-      const themeFault = fail && !fainterThanTertiary && tertiaryRatio !== null && tertiaryRatio < 4.5
+      const belowFloor = r < FLOOR
+      const fainterThanFloorBaseline = floorBaselineRatio !== null && r < floorBaselineRatio - 0.05
+      const floorFault = belowFloor && fainterThanFloorBaseline
+      const themeFault = fail && !fainterThanTertiary && !floorFault && tertiaryRatio !== null && tertiaryRatio < 4.5
       const root = el.closest('[data-plugin-root]')
       const surface = `${doc === document ? '' : 'error/'}${root ? root.getAttribute('data-plugin-root') : '?'}`
+      surfaceCounts[surface] = (surfaceCounts[surface] || 0) + 1
 
       nodes.push({
         text: raw.trim().replace(/\s+/g, ' ').slice(0, 110),
         surface, token, ratio: +r.toFixed(2), bar, large,
         baseline: baseline === null ? null : +baseline.toFixed(2),
         tertiaryRatio: tertiaryRatio === null ? null : +tertiaryRatio.toFixed(2),
-        fail, fainterThanTertiary, themeFault,
+        floorBaselineRatio: floorBaselineRatio === null ? null : +floorBaselineRatio.toFixed(2),
+        fail, fainterThanTertiary, belowFloor, floorFault, themeFault,
         className: String(el.className || '').slice(0, 100),
         fontSize: size, weight
       })
     }
   }
+  const chipText = docs.map(doc => [...doc.querySelectorAll('[data-plugin-root="chips"]')].map(el => el.textContent || '').join(' ')).join(' ')
   const body = parseColor(getComputedStyle(document.body).color)
   const bodyBg = effectiveBg(document.body)
   const primary = tokenColors['--ui-text-primary']
@@ -254,6 +275,12 @@ function auditInPage() {
     variant: document.documentElement.dataset.previewVariant || null,
     renderedMode: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     primaryRatio,
+    surfaceCounts,
+    chips: {
+      deepseek: /DeepSeek/.test(chipText),
+      go: /Go/.test(chipText),
+      session: /[—$~]/.test(chipText)
+    },
     nodes
   }
 }
@@ -273,13 +300,17 @@ function summarize(theme, audits) {
   const minRatio = nodes.length ? Math.min(...nodes.map(n => n.ratio)) : null
   return {
     theme: theme.name, label: theme.label, kind: theme.kind,
-    variants: audits.map(a => ({ key: a.variant, renderedMode: a.renderedMode, primaryRatio: a.primaryRatio, nodeCount: a.nodes.length })),
+    variants: audits.map(a => ({
+      key: a.variant, renderedMode: a.renderedMode, primaryRatio: a.primaryRatio,
+      nodeCount: a.nodes.length, surfaceCounts: a.surfaceCounts, chips: a.chips
+    })),
     nodeCount: nodes.length,
     minRatio,
     bodyUnder45: nodes.filter(n => !n.large && n.ratio < 4.5).length,
     largeUnder3: nodes.filter(n => n.large && n.ratio < 3).length,
     under45: nodes.filter(n => n.ratio < 4.5).length,
     under3: nodes.filter(n => n.ratio < 3).length,
+    floorFaults: offenders.filter(n => n.floorFault),
     pluginFaults: offenders.filter(n => !n.themeFault),
     themeFaults: offenders.filter(n => n.themeFault),
     offenders
@@ -319,13 +350,24 @@ async function main() {
         if (res.result?.exceptionDetails) {
           throw new Error(`audit failed for ${theme.name}: ${JSON.stringify(res.result.exceptionDetails)}`)
         }
-        audits.push(res.result.result.value)
+        const audit = res.result.result.value
+        const missingSurfaces = REQUIRED_SURFACES.filter(s => !(audit.surfaceCounts?.[s] > 0))
+        if (missingSurfaces.length) {
+          throw new Error(`coverage check failed for ${variant.key}: missing surfaces ${missingSurfaces.join(', ')}`)
+        }
+        if (!audit.chips?.deepseek || !audit.chips?.go || !audit.chips?.session) {
+          throw new Error(`coverage check failed for ${variant.key}: missing chips ${JSON.stringify(audit.chips)}`)
+        }
+        if (audit.nodes.length < MIN_NODES) {
+          throw new Error(`coverage check failed for ${variant.key}: only ${audit.nodes.length} text nodes (min ${MIN_NODES})`)
+        }
+        audits.push(audit)
 
         if (makeScreens && variant === theme.variants[theme.variants.length - 1]) {
           const shot = await send('Page.captureScreenshot', { format: 'png', fromSurface: false })
-          const tmp = path.join(REPORT_DIR, '__current.png')
+          const tmp = path.join(OUT_DIR, '__current.png')
           fs.writeFileSync(tmp, Buffer.from(shot.result.data, 'base64'))
-          fs.copyFileSync(tmp, path.join(REPORT_DIR, `${theme.name}.png`)) // own name, right away
+          fs.copyFileSync(tmp, path.join(OUT_DIR, `${theme.name}.png`)) // own name, right away
           fs.rmSync(tmp)
         }
       }
@@ -345,12 +387,12 @@ async function main() {
     browser.close()
   }
 
-  fs.writeFileSync(path.join(REPORT_DIR, 'audit.json'), JSON.stringify(results, null, 2))
+  fs.writeFileSync(path.join(OUT_DIR, 'audit.json'), JSON.stringify(results, null, 2))
   const pluginFails = results.reduce((n, r) => n + r.pluginFaults.length, 0)
   const themeFails = results.reduce((n, r) => n + r.themeFaults.length, 0)
   console.log(`\n${results.length} themes · ${pluginFails} plugin-choice failures · ${themeFails} theme-owned failures`)
-  console.log(`screens: ${REPORT_DIR}`)
+  console.log(`report: ${OUT_DIR}`)
   process.exitCode = pluginFails > 0 ? 1 : 0
 }
 
-main().catch(err => { console.error(err); process.exitCode = 2 })
+main().catch(err => { console.error(err); process.exitCode = 1 })

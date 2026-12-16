@@ -176,7 +176,7 @@ function RateBlock({ card, peak }) {
     className: 'space-y-1 pt-0.5',
     children: [
       jsx('div', {
-        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+        className: 'text-[0.6875rem] text-(--ui-text-secondary)',
         children: peak ? 'Peak prices per 1 million tokens (2x)' : 'Prices per 1 million tokens'
       }),
       jsx('div', {
@@ -184,7 +184,7 @@ function RateBlock({ card, peak }) {
         children: cells.map(cell => jsxs('span', {
           className: 'flex items-baseline gap-1',
           children: [
-            jsx('span', { className: 'text-(--ui-text-tertiary)', children: cell[0] }),
+            jsx('span', { className: 'text-(--ui-text-secondary)', children: cell[0] }),
             jsx('span', { className: 'text-foreground', children: fmtRateAmount(cell[1]) })
           ]
         }, cell[0]))
@@ -194,7 +194,7 @@ function RateBlock({ card, peak }) {
 }
 
 function costNote(key, text) {
-  return jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-(--ui-text-tertiary)', children: text }, key)
+  return jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-(--ui-text-secondary)', children: text }, key)
 }
 
 export function SessionPanel({ u, est, error, pollError, rates, updateNotice, deerMode }) {
@@ -210,7 +210,7 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice, de
         jsx('span', { className: 'font-semibold text-foreground', children: 'This session' }),
         u && u.model
           ? jsx('span', {
-              className: 'truncate text-[0.6875rem] text-(--ui-text-tertiary)',
+              className: 'truncate text-[0.6875rem] text-(--ui-text-secondary)',
               style: { maxWidth: '150px' },
               title: u.model,
               children: u.model
@@ -234,7 +234,7 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice, de
       }, 'pollerr'))
     } else {
       kids.push(jsx('div', {
-        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+        className: 'text-[0.6875rem] text-(--ui-text-secondary)',
         children: 'No turns yet in this session'
       }, 'empty'))
     }
@@ -462,7 +462,7 @@ function registerSessionUsage(ctx) {
               'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums transition-colors',
               cost
                 ? 'text-(--ui-text-secondary) hover:bg-(--chrome-action-hover) hover:text-foreground'
-                : 'text-(--ui-text-tertiary)'
+                : 'text-(--ui-text-secondary)'
             ),
             type: 'button',
             onMouseEnter: () => setOpen(true),

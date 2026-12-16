@@ -208,7 +208,7 @@ export function SegmentedControl({ options = [], value, onChange }) {
       fontSize: '0.6875rem',
       cursor: 'pointer',
       background: String(opt.id) === String(value) ? 'var(--ui-bg-primary)' : 'transparent',
-      color: String(opt.id) === String(value) ? 'var(--foreground)' : 'var(--ui-text-tertiary)',
+      color: String(opt.id) === String(value) ? 'var(--foreground)' : 'var(--ui-text-secondary)',
       fontWeight: String(opt.id) === String(value) ? 600 : 400
     }
   }, opt.label)))
@@ -246,7 +246,7 @@ export function ToggleRow({ label, description, checked, onChange }) {
   },
   h('span', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
     h('span', { style: { fontSize: '0.75rem', color: 'var(--foreground)' } }, label),
-    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null),
+    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-secondary)' } }, description) : null),
   h(Switch, { checked: Boolean(checked), onCheckedChange: on => onChange && onChange(on), 'aria-label': label }))
 }
 
@@ -263,7 +263,7 @@ export function ListRow({ title, description, action }) {
   },
   h('span', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
     h('span', { style: { fontSize: '0.75rem', color: 'var(--foreground)' } }, title),
-    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null),
+    description ? h('span', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-secondary)' } }, description) : null),
   action || null)
 }
 
@@ -279,7 +279,7 @@ export function EmptyState({ title, description, action }) {
     }
   },
   title ? h('div', { style: { fontSize: '0.8125rem', fontWeight: 500, color: 'var(--foreground)' } }, title) : null,
-  description ? h('div', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, description) : null,
+  description ? h('div', { style: { fontSize: '0.6875rem', color: 'var(--ui-text-secondary)' } }, description) : null,
   action || null)
 }
 

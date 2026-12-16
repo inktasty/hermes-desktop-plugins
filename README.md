@@ -176,7 +176,7 @@ hermes plugins doctor . --ci
 
 ### Theme contrast audit (every installed theme)
 
-Prerequisite: headless Chromium or Google Chrome (set `CHROMIUM_PATH` if it is not on a common path) and the React preview runtime (`cd verify/react-tier && npm ci`). The audit renders the real `desktop/plugin.js` page, update banner, error state and chips in all 15 light/dark theme variants and measures every text node's computed contrast, failing on any plugin-chosen text fainter than the theme's own `--ui-text-tertiary`.
+Prerequisite: headless Chromium or Google Chrome (set `CHROMIUM_PATH` if it is not on a common path) and the React preview runtime (`cd verify/react-tier && npm ci`). The audit renders the real `desktop/plugin.js` page, update banner, error state and chips in all 15 light/dark theme variants and measures every text node's computed contrast. It fails on any plugin-chosen text fainter than the theme's own `--ui-text-tertiary`, on any plugin text under the 3:1 hard floor that is fainter than the required baseline (tertiary normally, secondary when the theme's own tertiary is under 3:1), and on missing surfaces/chips or too few rendered nodes. Failing nodes that use the required baseline when the theme's own token is under the bar are reported as theme-owned rather than overridden.
 
 ```bash
 cd verify && npm run test:contrast
@@ -184,7 +184,7 @@ cd verify && npm run test:contrast
 HERMES_AGENT_DIR=/path/to/hermes-agent npm run test:themes
 ```
 
-Screenshots and `audit.json` are written to `~/.hermes/reports/hermes-desktop-plugins/screens/themes/` when run locally. Override the Chromium path with `CHROMIUM_PATH=/path/to/chrome`.
+Screenshots and `audit.json` are written to `verify/out/` by default (set `CONTRAST_OUT_DIR=/path` to choose another directory); the audit never reads a secrets file and only takes the browser path from `CHROMIUM_PATH` or common system paths.
 
 ### Local browser preview
 

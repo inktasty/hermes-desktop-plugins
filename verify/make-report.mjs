@@ -4,14 +4,15 @@
  * Every number comes from the real run — nothing here is hand-estimated.
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const HOME = process.env.HOME || os.homedir()
-const AUDIT = path.join(HOME, '.hermes/reports/hermes-desktop-plugins/screens/themes/audit.json')
-const OUT = path.join(HOME, '.hermes/reports/hermes-desktop-plugins/themes-audit.md')
+const OUT_DIR = process.env.CONTRAST_OUT_DIR
+  ? path.resolve(process.env.CONTRAST_OUT_DIR)
+  : path.join(HERE, 'out')
+const AUDIT = path.join(OUT_DIR, 'audit.json')
+const OUT = path.join(OUT_DIR, 'themes-audit.md')
 const results = JSON.parse(fs.readFileSync(AUDIT, 'utf8'))
 
 const SWAP = {
@@ -41,10 +42,12 @@ md.push('```bash')
 md.push('cd verify')
 md.push('# prerequisite: react-tier/node_modules (React 19 CJS bundles). If absent:')
 md.push('#   cd react-tier && npm ci')
-md.push('npm run test:contrast             # audits all variants, writes PNGs + audit.json')
+md.push('npm run test:contrast             # audits all variants, writes PNGs + audit.json under verify/out/')
 md.push('npm run test:themes               # re-extract presets.ts + host tokens, then audit')
-md.push('node make-report.mjs              # rebuild this report from audit.json')
+md.push('node make-report.mjs              # rebuild this report from verify/out/audit.json')
 md.push('```')
+md.push('')
+md.push('Set `CONTRAST_OUT_DIR=/path` to write the PNGs, `audit.json`, and this report elsewhere.')
 md.push('')
 md.push('Open `verify/preview-themes.html?theme=nous&mode=dark&surface=gallery` in a browser to look')
 md.push('manually. `surface` accepts `gallery` (page + settings + update banner + chips + error frame),')
@@ -57,8 +60,11 @@ md.push('in the copied host token ladder. Text contrast is measured on **compute
 md.push('alpha-flattening the text over the first opaque ancestor background.')
 md.push('')
 md.push('Exit rule: non-zero when any plugin text falls below its bar (4.5:1 body, 3:1 large/bold)')
-md.push('and is fainter than that theme’s own `--ui-text-tertiary` on the same background. Failures')
-md.push('caused by a theme whose own tertiary token is under 4.5:1 are listed as theme-owned.')
+md.push('and is fainter than that theme’s own `--ui-text-tertiary` on the same background, or')
+md.push('falls under the 3:1 hard floor while fainter than the required baseline (tertiary, or')
+md.push('secondary when the theme’s own tertiary is under 3:1). Failures caused by a theme whose')
+md.push('own required-baseline token is under the bar are listed as theme-owned. The audit also')
+md.push('fails if a theme variant is missing the expected surfaces, chips, or minimum node count.')
 md.push('')
 
 md.push('## Per-theme results')
@@ -70,9 +76,9 @@ for (const t of results) {
   md.push(`| ${t.theme} | ${t.kind} | ${t.variants.map(v => v.renderedMode).join(', ')} | ${t.minRatio}:1 | ${t.bodyUnder45} | ${t.largeUnder3} | ${t.pluginFaults.length} | ${t.themeFaults.length} | ${primaries.map(n => `${n}:1`).join(' / ')} |`)
 }
 md.push('')
-md.push('Screenshots: `~/.hermes/reports/hermes-desktop-plugins/screens/themes/<theme>.png`')
+md.push('Screenshots: `verify/out/<theme>.png` (or `$CONTRAST_OUT_DIR/<theme>.png`)')
 md.push('(1280×1400, gallery surface), one per theme, copied to its own name immediately after capture.')
-md.push('Raw per-node data: `…/screens/themes/audit.json`.')
+md.push('Raw per-node data: `…/audit.json` in the same directory.')
 md.push('')
 
 md.push('## Diagnosis by token')
@@ -97,8 +103,9 @@ md.push('')
 const totalPlugin = results.reduce((n, t) => n + t.pluginFaults.length, 0)
 const totalTheme = results.reduce((n, t) => n + t.themeFaults.length, 0)
 md.push(`**Bottom line:** ${totalPlugin} plugin-choice failures and ${totalTheme} theme-owned failures across ${results.length} themes`)
-md.push('(light + dark variants each). Plugin text uses `--ui-text-tertiary` or stronger; remaining')
-md.push('under-4.5:1 nodes are listed below and are owned by their low tertiary token.')
+md.push('(light + dark variants each). Plugin text uses `--ui-text-secondary` or stronger; remaining')
+md.push('under-4.5:1 nodes are listed below and are owned by their theme tokens (including the')
+md.push('secondary fallback where the theme’s own tertiary is under the 3:1 hard floor).')
 md.push('')
 
 md.push('## Every failing element (deduplicated by text + token + surface)')
@@ -128,10 +135,12 @@ md.push('')
 
 md.push('## What is the theme’s fault vs the plugin’s choice')
 md.push('')
-md.push('- **Plugin’s choice (blocks the build):** text fainter than the theme’s own tertiary rung.')
+md.push('- **Plugin’s choice (blocks the build):** text fainter than the theme’s own tertiary rung,')
+md.push('  or below the 3:1 hard floor while fainter than the required baseline (`--ui-text-tertiary`')
+md.push('  normally, `--ui-text-secondary` when the theme’s own tertiary is under 3:1).')
 md.push('  Fix in the plugin by moving up to `--ui-text-secondary` or stronger.')
 md.push('- **Theme’s own fault (do not override):** rows tagged `T` use a token whose contrast is')
-md.push('  capped by the theme’s own low `--ui-text-tertiary` / `--ui-status-warning` / palette ink.')
+md.push('  capped by the theme’s own low required-baseline / status token / palette ink.')
 md.push('  The audit lists them without failing the build; the theme itself owns the fix.')
 md.push('')
 md.push('## Fidelity notes / limits')

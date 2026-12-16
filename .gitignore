@@ -3,6 +3,8 @@ verify/*.plugin.*.js
 verify/.harness-*/
 # scratch copies the probes generate and import (e.g. verify/opencode-usage.e2e.gen.js)
 verify/*.gen.js
+# Local theme-audit output (screenshots, audit.json, themes-audit.md)
+verify/out/
 # Only the five tracked stub files under verify/node_modules ship; a real npm install
 # anywhere (notably verify/) must never be swept into a commit.
 #
