@@ -7,10 +7,7 @@ const DS_TICK_MS = 20000
 const DS_FOCUS_POLL_MS = 10000
 
 // Badge variants this app build defines: default, muted, success, warn,
-// destructive, outline, solid. "none" is deliberately NOT one of them, so the
-// pill renders with base classes only (unfilled, uncolored) whenever a
-// non-DeepSeek model is active.
-const NEUTRAL_VARIANT = 'none'
+// destructive, outline, solid.
 
 function localHourLabel(ms) {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', hour12: true }).format(new Date(ms))
@@ -20,7 +17,7 @@ function localPeakText(atMs) {
   const d = new Date(atMs)
   const midnightUtc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
   return PEAK_BLOCKS.map(
-    b => localHourLabel(midnightUtc + b[0] * 3600000) + '-' + localHourLabel(midnightUtc + b[1] * 3600000)
+    b => localHourLabel(midnightUtc + b[0] * 3600000) + ' to ' + localHourLabel(midnightUtc + b[1] * 3600000)
   ).join(' and ')
 }
 
@@ -104,21 +101,23 @@ function RateChip() {
     ? isDeepSeekModel(sessionModel)
     : pickerDecides && isDeepSeekModel(pickerModel)
 
+  if (!deepseekActive) return null
+
   const when = fmtWhen(rate.nextChangeAt, rate.at)
   const localPeak = localPeakText(rate.at)
   let label = rate.weekend
-    ? 'DeepSeek is off-peak all weekend: half rate on OpenCode Go. Peak (2x) returns ' + when + '.'
+    ? 'Off-peak all weekend. DeepSeek uses its normal rate on OpenCode Go.'
     : rate.peak
-      ? 'DeepSeek is at peak right now: 2x the off-peak rate on OpenCode Go. Half rate returns ' +
+      ? 'Peak now. DeepSeek uses its 2x rate on OpenCode Go. The normal rate returns ' +
         when +
-        '. Peak is ' + localPeak + ' your time.'
-      : 'DeepSeek is off-peak right now: half rate on OpenCode Go. Peak (2x) starts ' +
+        '. Peak hours: ' + localPeak + ', your time.'
+      : 'Off-peak now. DeepSeek uses its normal rate on OpenCode Go. The 2x rate starts ' +
         when +
-        '. Peak is ' + localPeak + ' your time.'
+        '. Peak hours: ' + localPeak + ', your time.'
 
   const vState = versionStatus(VERSION, meta && meta.version)
   if (vState === 'gateway-newer') {
-    label += ' · Update available (v' + meta.version + ')'
+    label += '. Update available: v' + meta.version
   }
 
   return jsx(Tip, {
@@ -127,11 +126,11 @@ function RateChip() {
       className: 'inline-flex h-full cursor-default items-center gap-1.5 px-1.5 text-[0.6875rem]',
       children: [
         settings.deerMode ? jsx(DeerGlyph, {}) : null,
-        jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'DeepSeek' }),
+        jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'DeepSeek' }),
         jsx(Badge, {
-          variant: deepseekActive ? (rate.peak ? 'warn' : 'success') : NEUTRAL_VARIANT,
+          variant: rate.peak ? 'warn' : 'success',
           size: 'xs',
-          children: rate.peak ? 'Peak 2\u00d7' : 'Off-peak'
+          children: rate.peak ? 'Peak 2x' : 'Off-peak'
         })
       ]
     })

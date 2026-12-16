@@ -573,7 +573,7 @@ async function testDeepseekRate() {
         const expectedPeak = oraclePeak(ms)
         const badge = primOf(out, 'Badge')[0]
         const wantVariant = expectedPeak ? 'warn' : 'success'
-        const wantText = expectedPeak ? 'Peak 2×' : 'Off-peak'
+        const wantText = expectedPeak ? 'Peak 2x' : 'Off-peak'
         if (!out.err && badge && badge.props.variant === wantVariant && badge.props.children === wantText) {
           sweepOk += 1
         }
@@ -582,7 +582,7 @@ async function testDeepseekRate() {
     check('deepseek: 192-hour UTC sweep matches oracle (TZ=' + (process.env.TZ || 'default') + ')', sweepOk === 192, sweepOk + '/192')
 
     // Exact boundary instants (00:59 off, 01:00 peak, 03:59 peak, 04:00 off, 05:59 off, 06:00 peak, 09:59 peak, 10:00 off)
-    for (const [h, min, want] of [[0, 59, 'Off-peak'], [1, 0, 'Peak 2×'], [3, 59, 'Peak 2×'], [4, 0, 'Off-peak'], [5, 59, 'Off-peak'], [6, 0, 'Peak 2×'], [9, 59, 'Peak 2×'], [10, 0, 'Off-peak']]) {
+    for (const [h, min, want] of [[0, 59, 'Off-peak'], [1, 0, 'Peak 2x'], [3, 59, 'Peak 2x'], [4, 0, 'Off-peak'], [5, 59, 'Off-peak'], [6, 0, 'Peak 2x'], [9, 59, 'Peak 2x'], [10, 0, 'Off-peak']]) {
       Date.now = () => Date.UTC(2026, 8, 15, h, min)
       tickTimer.fn()
       const out = render(dsContrib.render)
@@ -594,7 +594,8 @@ async function testDeepseekRate() {
     tickTimer.fn()
     sdk.host.state.focusedSessionId.set(null)
     sdk.host.state.model.set('anthropic/claude-sonnet')
-    check('deepseek: non-DeepSeek session renders neutral', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'none')
+    const nonDsOut = render(dsContrib.render)
+    check('deepseek: non-DeepSeek session renders no chip', nonDsOut.prims.length === 0 && nonDsOut.text === '', nonDsOut.text)
     sdk.host.state.model.set('deepseek/deepseek-v4')
     check('deepseek: picker atom colours a draft session with no report', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'success')
     Date.now = () => Date.UTC(2026, 8, 15, 2, 0) // Tue peak
@@ -630,7 +631,7 @@ async function testDeepseekRate() {
       sdk.host.state.model.set('deepseek/deepseek-v4')
       await timers.filter(t => t.ms === 10000).at(-1).fn()
       await settle()
-      check(mode + ' poll: non-DeepSeek session stays neutral over a DeepSeek picker', variant() === 'none', String(variant()))
+      check(mode + ' poll: non-DeepSeek session hides the chip over a DeepSeek picker', primOf(render(chip.render), 'Badge').length === 0)
 
       if (mode === 'canonical') {
         check('canonical poll: session_id sent to session.stats',
@@ -678,6 +679,8 @@ async function testDeepseekRate() {
     }
 
     // Weekend & viewer-zone peak tooltips
+    sdk.host.state.focusedSessionId.set(null)
+    sdk.host.state.model.set('deepseek/deepseek-v4')
     Date.now = () => Date.UTC(2026, 8, 19, 2, 0) // Sat UTC
     tickTimer.fn()
     const wkndTip = primOf(render(dsContrib.render), 'Tip')[0]?.props.label || ''
@@ -688,7 +691,7 @@ async function testDeepseekRate() {
     const peakTip = primOf(render(dsContrib.render), 'Tip')[0]?.props.label || ''
     const midnight = Date.UTC(2026, 8, 15)
     const fmtH = h => new Intl.DateTimeFormat(undefined, { hour: 'numeric', hour12: true }).format(new Date(midnight + h * 3600000))
-    const wantWindow = `${fmtH(1)}-${fmtH(4)} and ${fmtH(6)}-${fmtH(10)}`
+    const wantWindow = `${fmtH(1)} to ${fmtH(4)} and ${fmtH(6)} to ${fmtH(10)}`
     check('deepseek: peak tooltip names windows in viewer zone', peakTip.includes(wantWindow), `want "${wantWindow}" in "${peakTip}"`)
     check('deepseek: peak tooltip says "your time" with no fixed offset', peakTip.includes('your time') && !/UTC[+-]\d|GMT[+-]\d/.test(peakTip))
 
@@ -1420,6 +1423,7 @@ async function testDeerMode() {
 
     const now = Date.UTC(2026, 9, 15, 12, 0)
     Date.now = () => now
+    sdk.host.state.model.set('deepseek/deepseek-v4')
     const cap = captureCtx({
       restHandler: async p => {
         if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
