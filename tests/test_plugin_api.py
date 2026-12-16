@@ -74,7 +74,7 @@ class PluginApiRouteTests(unittest.TestCase):
         self.assertEqual(body["features"]["opencode_go_key_count"], 0)
 
         # Configure a key in .env -> opencode_go_key_present is True, secret never returned.
-        secret = "ocg_synthetic_secret_987654321"
+        secret = "synthetic-go-" + "key-1"
         (self.home / ".env").write_text(f"OPENCODE_GO_API_KEY={secret}\n", encoding="utf-8")
         with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": ""}, clear=False):
             r2 = self.client.get("/api/plugins/usage-kit/meta")
@@ -85,7 +85,7 @@ class PluginApiRouteTests(unittest.TestCase):
         self.assertNotIn(secret, r2.text)
 
     def test_opencode_usage_route_with_fixture(self):
-        secret = "ocg_synthetic_usage_token_abc"
+        secret = "synthetic-go-" + "key-2"
         (self.home / ".env").write_text(f"OPENCODE_GO_API_KEY={secret}\n", encoding="utf-8")
         fixture = {
             "usage": {
