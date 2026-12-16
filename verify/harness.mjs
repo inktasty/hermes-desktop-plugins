@@ -1365,6 +1365,49 @@ async function testOpencodeUsageFull() {
       c.disposers.forEach(d => d())
     }
 
+    // Stale cached snapshot: real fetched_at age, warn dot, and plain stale note
+    {
+      const m = await loadPlugin()
+      const staleAt = now - 2 * 3600000
+      let staleNow = true
+      const freshSnap = makeSnapshot(now)
+      const staleSnap = {
+        ...makeSnapshot(staleAt),
+        stale: true,
+        fetched_at: new Date(staleAt).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        error: 'usage endpoint returned no windows'
+      }
+      const c = captureCtx({
+        restHandler: async p => {
+          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p === '/opencode/usage') return staleNow ? staleSnap : freshSnap
+          if (p === '/opencode/models') return modelsPayload
+          return { ok: true }
+        }
+      })
+      m.mod.register(c.ctx)
+      await settle()
+      const stalePage = render(c.contributions.find(x => x.id === 'page').render)
+      check('stale usage: shows plain last-good note with fetched_at age',
+        stalePage.text.includes('Showing the last good reading from 2h ago'), stalePage.text)
+      check('stale usage: header age comes from fetched_at, not now',
+        stalePage.text.includes('last good read 2h 0m ago') && !stalePage.text.includes('updated 0s ago'),
+        stalePage.text.slice(0, 400))
+      check('stale usage: header status dot is warning, not green',
+        primOf(stalePage, 'StatusDot')[0]?.props.tone === 'warn',
+        JSON.stringify(primOf(stalePage, 'StatusDot').map(d => d.props.tone)))
+      check('stale usage: stale note is not an error sentence',
+        !stalePage.text.includes('usage endpoint returned no windows'))
+      staleNow = false
+      c.contributions.find(x => x.id === 'refresh').data.run()
+      await settle()
+      const freshPage = render(c.contributions.find(x => x.id === 'page').render)
+      check('stale usage: fresh response clears stale note and returns dot to green',
+        !freshPage.text.includes('Showing the last good reading') &&
+        primOf(freshPage, 'StatusDot')[0]?.props.tone === 'good')
+      c.disposers.forEach(d => d())
+    }
+
     // Overlapping OpenCode refresh race (usage + models)
     {
       const m = await loadPlugin()

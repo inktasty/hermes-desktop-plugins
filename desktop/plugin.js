@@ -1253,6 +1253,7 @@ export function pageStale(updatedAt, now) {
 const $snap = atom(null)
 const $error = atom(null)
 const $updatedAt = atom(null)
+const $stale = atom(false)
 const $loading = atom(false)
 const $now = atom(Date.now())
 
@@ -1412,6 +1413,12 @@ function fmtAge(ms) {
 function ageText(verb, ms) {
   const age = fmtAge(ms)
   return age === 'just now' ? verb + ' just now' : verb + ' ' + age + ' ago'
+}
+
+function relativeAgo(ms) {
+  if (!Number.isFinite(ms)) return 'earlier'
+  const age = fmtAge(ms)
+  return age === 'just now' ? 'just now' : age + ' ago'
 }
 
 function Gauge({ used, elapsed }) {
@@ -2348,6 +2355,7 @@ function UsagePage() {
   const error = useValue($error)
   const loading = useValue($loading)
   const updatedAt = useValue($updatedAt)
+  const staleSnap = useValue($stale)
   const now = useValue($now)
   const models = useValue($models)
   const modelsError = useValue($modelsError)
@@ -2370,7 +2378,7 @@ function UsagePage() {
   const noGoKey = Boolean(meta && meta.features && meta.features.opencode_go_key_present === false)
   const windows = windowList(snap)
   const keyList = snap && Array.isArray(snap.keys) ? snap.keys : null
-  const stale = updatedAt != null && Date.now() - updatedAt > 5 * POLL_MS
+  const stale = staleSnap || (updatedAt != null && Date.now() - updatedAt > 5 * POLL_MS)
 
   let soonest = null
   let flagged = null
@@ -2408,7 +2416,7 @@ function UsagePage() {
             className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
             children: updatedAt == null
               ? 'Never'
-              : (error ? 'last good read ' : 'updated ') + fmtCountdown(Date.now() - updatedAt) + ' ago'
+              : (error || staleSnap ? 'last good read ' : 'updated ') + fmtCountdown(Date.now() - updatedAt) + ' ago'
           }),
           jsx('div', { className: 'flex-1' }),
           jsx(Button, {
@@ -2454,6 +2462,13 @@ function UsagePage() {
                     : null,
 
                   !noGoKey && error ? jsx(ErrorBanner, { children: error }) : null,
+
+                  !noGoKey && staleSnap
+                    ? jsx('div', {
+                        className: 'text-[0.75rem] text-(--ui-text-tertiary)',
+                        children: 'Showing the last good reading from ' + relativeAgo(updatedAt)
+                      })
+                    : null,
 
                   !noGoKey && summary
                     ? jsx('div', { className: 'text-[0.75rem] text-(--ui-text-tertiary)', children: summary })
@@ -2644,7 +2659,10 @@ function registerOpencodeUsage(ctx) {
         return
       }
       $snap.set(snap)
-      $updatedAt.set(Date.now())
+      const fetched = parseMs(snap.fetched_at)
+      const isStale = snap.stale === true
+      $updatedAt.set(isStale ? (fetched == null ? Date.now() : fetched) : Date.now())
+      $stale.set(isStale)
       $error.set(null)
     } catch (e) {
       if (generation === usageGeneration) {
@@ -2669,7 +2687,8 @@ function registerOpencodeUsage(ctx) {
         return
       }
       $models.set(payload)
-      $modelsAt.set(Date.now())
+      const fetched = parseMs(payload.fetched_at)
+      $modelsAt.set(payload.stale === true ? (fetched == null ? Date.now() : fetched) : Date.now())
       $modelsError.set(null)
       if (ctx.storage && typeof ctx.storage.set === 'function') {
         ctx.storage.set('models_v3', payload)
