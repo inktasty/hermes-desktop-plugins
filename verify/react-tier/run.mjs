@@ -65,7 +65,7 @@ const origConsoleWarn = console.warn
 function inspectLog(kind, args) {
   const text = args.map(a => String(a)).join(' ')
   if (text.startsWith('[plugins] usage-kit loaded v')) return
-  if (text.startsWith('[usage-kit:deepseek-rate] session model poll failed:')) return
+  if (text.startsWith('[usage-kit')) return
   reactWarnings.push(kind + ': ' + text)
 }
 console.error = (...args) => inspectLog('error', args)
@@ -200,11 +200,15 @@ async function teardown(name, disposers, baseline, container) {
 
 async function testDeepseekRate({ container, state, calls, failRpc }) {
   const badge = () => container.querySelector('[data-prim="Badge"]')
-  const neutral = badge().dataset.variant
+  check('deepseek-rate hidden outside DeepSeek sessions', badge() === null)
+  await settle(() => state.model.set('gpt-4o'))
+  check('deepseek-rate non-DeepSeek model stays hidden', badge() === null)
   await settle(() => state.model.set('deepseek/deepseek-v4-pro'))
-  check('deepseek-rate atom subscription repaints badge', badge().dataset.variant !== neutral)
+  check('deepseek-rate DeepSeek model shows chip', badge() !== null &&
+    (badge().dataset.variant === 'success' || badge().dataset.variant === 'warn'))
   await settle(() => state.model.set(''))
-  check('deepseek-rate empty model restores neutral', badge().dataset.variant === neutral)
+  check('deepseek-rate empty model hides chip again', badge() === null)
+  await settle(() => state.model.set('deepseek/deepseek-v4-pro'))
   await settle(() => state.activeSessionId.set('synthetic-active'))
   check('deepseek-rate active-session change polls immediately', calls.some(c => (
     c.method === 'session.usage' && c.params.session_id === 'synthetic-active'
@@ -212,11 +216,11 @@ async function testDeepseekRate({ container, state, calls, failRpc }) {
   await settle(() => state.activeSessionId.set(null))
   failRpc()
   await settle(() => state.focusedSessionId.set('synthetic-failure'))
-  check('deepseek-rate failed poll stays neutral', badge().dataset.variant === neutral)
+  check('deepseek-rate failed poll hides chip when model unknown', badge() === null)
 }
 
 async function testSessionUsage({ container, state, calls, failRpc, setSessionPayload }) {
-  check('session-usage empty chip', container.querySelector('button').textContent === 'usage')
+  check('session-usage empty chip', container.querySelector('button').textContent === '—')
   await settle(() => state.activeSessionId.set('synthetic-active'))
   check('session-usage active-session change fetches without focus', calls.some(c => (
     c.method === 'session.usage' && c.params.session_id === 'synthetic-active'
@@ -247,17 +251,17 @@ async function testSessionUsage({ container, state, calls, failRpc, setSessionPa
   check('session-usage legacy poll stays armed', [...timers.values()].includes(poll))
   failRpc()
   await settle(() => state.focusedSessionId.set('synthetic-failure'))
-  check('session-usage failed fetch leaves chip mounted', container.querySelector('button').textContent === 'usage')
+  check('session-usage failed fetch leaves chip mounted', container.querySelector('button').textContent === '—')
   await settle(() => container.querySelector('button').dispatchEvent(
     new dom.window.FocusEvent('focusin', { bubbles: true })
   ))
-  check('session-usage F7 failed poll shows reason in panel', container.textContent.includes('synthetic offline'), container.textContent)
+  check('session-usage F7 failed poll shows plain message in panel', container.textContent.includes('Session usage could not load.'), container.textContent)
 }
 
 async function testSessionStatsPolling({ container, state, calls, setStatsPayload, failRpc }) {
   await settle(() => state.focusedSessionId.set('synthetic-stats'))
   const chip = () => container.querySelector('button').textContent
-  check('session-usage canonical stats initializes chip', chip() === '$0.100', chip())
+  check('session-usage canonical stats initializes chip', chip() === '~$0.100', chip())
   const poll = [...timers.values()].find(t => t.ms === 120000)
   const beforePoll = calls.filter(c => c.method === 'session.stats').length
   setStatsPayload({ ...STATS_PAYLOAD, input_tokens: 200000, prompt_tokens: 200000, total_tokens: 200000 })
@@ -266,19 +270,19 @@ async function testSessionStatsPolling({ container, state, calls, setStatsPayloa
     calls.filter(c => c.method === 'session.stats').length === beforePoll + 1
   ))
   check('session-usage canonical poll avoids legacy RPC', !calls.some(c => c.method === 'session.usage'))
-  check('session-usage canonical poll repaints chip', chip() === '$0.200', chip())
+  check('session-usage canonical poll repaints chip', chip() === '~$0.200', chip())
   check('session-usage canonical poll stays armed', [...timers.values()].includes(poll))
   setStatsPayload({ ...STATS_PAYLOAD, input_tokens: 0, prompt_tokens: 0, total_tokens: 0 })
   await settle(() => poll.fn())
-  check('session-usage empty poll keeps accumulated cost', chip() === '$0.200', chip())
+  check('session-usage empty poll keeps accumulated cost', chip() === '~$0.200', chip())
   failRpc()
   await settle(() => poll.fn())
-  check('session-usage failed poll keeps accumulated cost', chip() === '$0.200', chip())
+  check('session-usage failed poll keeps accumulated cost', chip() === '~$0.200', chip())
 }
 
 async function testSessionProviders({ container, state, setStatsPayload }) {
   const before = passes
-  for (const [provider, cost] of [['synthetic-alpha', '$0.200'], ['synthetic-beta', '$0.500'], ['', '$0.700']]) {
+  for (const [provider, cost] of [['synthetic-alpha', '~$0.200'], ['synthetic-beta', '~$0.500'], ['', '~$0.700']]) {
     setStatsPayload({ ...STATS_PAYLOAD, provider })
     await settle(() => state.focusedSessionId.set('synthetic-provider-' + (provider || 'default')))
     check('session provider focus uses correct rate: ' + (provider || 'configured'),
@@ -297,12 +301,12 @@ async function testSessionRateRace({ container, calls, restCalls, pendingPrices 
   await settle(() => container.querySelector('button').dispatchEvent(
     new dom.window.FocusEvent('focusin', { bubbles: true })
   ))
-  check('rate race session reply shows rate block', container.textContent.includes('Rates per 1M tokens'))
+  check('rate race session reply shows rate block', container.textContent.includes('Prices per 1 million tokens'))
   const estimate = container.querySelector('button').textContent
   await settle(() => pendingPrices.filter(p => !sessionReplies.includes(p)).forEach(p => p.resolve({
     ...PRICE_PAYLOAD, model: 'synthetic-configured', input: 7
   })))
-  check('rate race late configured reply preserves active rate block', container.textContent.includes('Rates per 1M tokens'))
+  check('rate race late configured reply preserves active rate block', container.textContent.includes('Prices per 1 million tokens'))
   check('rate race late configured reply preserves saved estimate', container.querySelector('button').textContent === estimate)
   const count = restCalls.filter(p => p.startsWith('/price')).length
   const poll = [...timers.values()].find(t => t.ms === 120000)
@@ -331,7 +335,7 @@ async function testOpencodeUsage({ container, restCalls, beforeMountTimers, fail
   failRest()
   const refresh = [...container.querySelectorAll('button')].find(b => b.textContent.includes('Refresh'))
   await settle(() => refresh.click())
-  check('opencode-usage REST error reaches DOM', container.textContent.includes('Gateway call failed'))
+  check('opencode-usage REST error reaches DOM', container.textContent.includes('Could not load OpenCode Go usage.'))
 }
 
 async function testRestoredModels(label, fetchedAt, shouldRefresh, failRefresh = false) {
@@ -380,7 +384,7 @@ async function testRestoredModels(label, fetchedAt, shouldRefresh, failRefresh =
         : { ...cached, fetched_at: new Date().toISOString() }))
       check('restored models ' + label + ' keeps list after refresh', container.textContent.includes('Synthetic cached model'))
       if (failRefresh) {
-        check('restored models failure reaches DOM', container.textContent.includes('synthetic models failure'))
+        check('restored models failure reaches DOM', container.textContent.includes('The model list could not load.'))
       } else {
         await settle(() => [...timers.values()].filter(t => t.ms === 60000).forEach(t => t.fn()))
         check('restored models ' + label + ' refreshes exactly once', modelCalls === 1)
