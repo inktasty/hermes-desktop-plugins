@@ -246,6 +246,7 @@
     const params = new URLSearchParams(window.location.search)
     const theme = params.get('theme') === 'light' ? 'light' : 'dark'
     const mode = params.get('mode') || 'normal'
+    const deepseekToggleMode = mode === 'deepseek-off' || mode === 'deepseek-on'
     document.documentElement.setAttribute('data-theme', theme)
     if (mode === 'session' || mode === 'error') window.__FORCE_POPOVER = true
 
@@ -351,7 +352,7 @@
       if (mode === 'error') throw new Error('Gateway RPC connection refused (code 503)')
       if (method === 'session.stats') {
         return {
-          model: 'deepseek-v4',
+          model: deepseekToggleMode ? 'anthropic/claude-sonnet' : 'deepseek-v4',
           provider: 'opencode-go',
           input_tokens: 420000,
           prompt_tokens: 420000,
@@ -370,7 +371,6 @@
     })
 
     const store = new Map()
-    const deepseekToggleMode = mode === 'deepseek-off' || mode === 'deepseek-on'
     if (mode === 'deer') {
       store.set('settings_v2', { deerMode: true })
       store.set('migrated_v1', true)
