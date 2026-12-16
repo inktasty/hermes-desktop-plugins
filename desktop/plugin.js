@@ -1236,9 +1236,9 @@ const ZDR_TEXT = { '30 days': '30 days', 'Not ZDR': 'Kept' }
 
 function ErrorBanner({ children }) {
   return jsxs('div', {
-    className: 'flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive',
+    className: 'flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-(--ui-text-secondary)',
     children: [
-      jsx(Codicon, { name: 'error', className: 'mt-0.5 shrink-0' }),
+      jsx(Codicon, { name: 'error', className: 'mt-0.5 shrink-0 text-destructive', 'aria-hidden': 'true' }),
       jsx('span', { className: 'min-w-0 whitespace-pre-wrap break-words', children })
     ]
   })
@@ -1545,7 +1545,7 @@ function WindowColumn({ win, now }) {
         ? jsxs('div', {
             className: cn(
               'flex items-center gap-1.5 text-[0.6875rem]',
-              verdict.tone === 'warn' ? 'text-amber-600 dark:text-amber-300' : 'text-(--ui-text-tertiary)'
+              verdict.tone === 'warn' ? 'text-ds-warning' : 'text-(--ui-text-tertiary)'
             ),
             children: [
               jsx(Codicon, { name: verdict.tone === 'warn' ? 'warning' : 'check' }),

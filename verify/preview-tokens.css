@@ -1,0 +1,26 @@
+/* Bridge from the preview SDK's stub component tokens to the REAL host tokens.
+ * The host's Badge/Switch/StatusDot use the shadcn ladder; the offline stub uses
+ * these friendlier names. Mapping them to host tokens keeps every badge, dot and
+ * button theme-driven exactly as it is in the desktop app.
+ * --foreground is the preview's alias for the app's --dt-foreground. */
+:root {
+  --foreground: var(--dt-foreground);
+  --dot-good: var(--ui-success);
+  --btn-sec-bg: var(--ui-bg-quaternary);
+
+  /* --ui-success is a marker dot, not text ink: on a light card it is ~1.5:1.
+     Pull the text toward the theme's base ink the way a contrast-safe badge does. */
+  --badge-success-fg: color-mix(in srgb, var(--ui-base) 80%, var(--ui-success));
+  --badge-success-bg: color-mix(in srgb, var(--ui-success) 16%, transparent);
+  --badge-success-bd: color-mix(in srgb, var(--ui-success) 34%, transparent);
+
+  --badge-warn-fg: var(--ui-status-warning);
+  --badge-warn-bg: color-mix(in srgb, var(--ui-status-warning) 14%, transparent);
+  --badge-warn-bd: color-mix(in srgb, var(--ui-status-warning) 32%, transparent);
+
+  --badge-bad-fg: var(--ui-red);
+  --badge-bad-bg: color-mix(in srgb, var(--ui-red) 14%, transparent);
+  --badge-bad-bd: color-mix(in srgb, var(--ui-red) 32%, transparent);
+
+  --window-controls-right: 1.25rem;
+}

@@ -85,11 +85,12 @@ export function Badge({ variant = 'default', size = 'xs', title, children }) {
 
 export function Button({ variant = 'outline', size = 'xs', loading, className, title, onClick, children, ...rest }) {
   const styles = {
-    secondary: { background: 'var(--btn-sec-bg)', color: 'var(--foreground)', border: '1px solid var(--ui-stroke-secondary)' },
-    outline: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '1px solid var(--ui-stroke-secondary)' },
-    ghost: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '1px solid transparent' },
-    link: { background: 'transparent', color: 'var(--ui-accent)', border: '0', padding: 0, textDecoration: 'underline' },
-    text: { background: 'transparent', color: 'var(--ui-text-tertiary)', border: '0', padding: 0 }
+    default: { background: 'var(--dt-primary)', color: 'var(--dt-primary-foreground)', border: '0' },
+    secondary: { background: 'var(--ui-bg-quaternary)', color: 'var(--ui-text-primary)', border: '0' },
+    outline: { background: 'transparent', color: 'var(--ui-text-primary)', border: '1px solid color-mix(in srgb, var(--ui-stroke-secondary) 50%, transparent)' },
+    ghost: { background: 'transparent', color: 'var(--ui-text-secondary)', border: '0' },
+    link: { background: 'transparent', color: 'var(--dt-primary)', border: '0', padding: 0, textDecoration: 'underline', textUnderlineOffset: '0.15em', textDecorationColor: 'color-mix(in srgb, currentColor 20%, transparent)' },
+    text: { background: 'transparent', color: 'var(--dt-muted-foreground)', border: '0', padding: 0 }
   }
   const st = styles[variant] || styles.outline
   const compact = size === 'xs' || size === 'micro' || size === 'inline'
@@ -121,9 +122,10 @@ const ICONS = {
   'chevron-right': '▸'
 }
 
-export function Codicon({ name, className }) {
+export function Codicon({ name, className, ...rest }) {
   return h('span', {
     className,
+    ...rest,
     style: { display: 'inline-block', fontSize: '0.75rem', lineHeight: 1 }
   }, ICONS[name] || '•')
 }

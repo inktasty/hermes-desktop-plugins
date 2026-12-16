@@ -74,6 +74,21 @@ jobs:
           node class-audit.mjs --strict
           node deer-overlay-check.mjs
 
+  preview-themes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install React preview runtime
+        working-directory: verify/react-tier
+        run: npm ci
+      - name: Theme contrast audit across all installed themes
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: node verify/contrast-check.mjs --no-screens
+
   react-tier:
     runs-on: ubuntu-latest
     steps:

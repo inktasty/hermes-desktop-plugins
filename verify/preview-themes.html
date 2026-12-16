@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Usage Kit — Multi-theme Preview</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "@hermes/plugin-sdk": "./preview-sdk.mjs",
+      "react": "./preview-react.mjs",
+      "react/jsx-runtime": "./preview-react.mjs",
+      "react-dom/client": "./preview-react.mjs"
+    }
+  }
+  </script>
+  <!-- The real host token ladder: color-mix() resolves in THIS browser. -->
+  <link rel="stylesheet" href="./host-tokens.css" />
+  <!-- Bridge for the preview SDK's stub component tokens (Badge / Switch / …). -->
+  <link rel="stylesheet" href="./preview-tokens.css" />
+  <style>
+    /* Layout + the utility classes desktop/plugin.js emits. Same as preview.html. */
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--ui-bg-chrome, var(--ui-bg-primary));
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-size: 14px; -webkit-font-smoothing: antialiased;
+    }
+    #shell { display: flex; flex-direction: column; height: 100vh; }
+    #top-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    #page-host { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    #statusbar {
+      height: 30px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px; background: var(--ui-bg-secondary);
+      border-top: 1px solid var(--ui-stroke-secondary); font-size: 0.72rem;
+    }
+    #statusbar-label { color: var(--ui-text-quaternary); }
+    #chips { display: flex; align-items: center; height: 100%; gap: 6px; }
+    #tooltip-preview {
+      padding: 6px 12px; font-size: 0.6875rem; color: var(--ui-text-tertiary);
+      background: var(--ui-bg-secondary); border-top: 1px solid var(--ui-stroke-tertiary);
+    }
+    /* Gallery: the page + chips above, the same theme's error state below. */
+    body[data-surface="gallery"] #shell { height: 70vh; }
+    #error-section { height: 30vh; border-top: 2px solid var(--ui-stroke-secondary); display: flex; flex-direction: column; }
+    #error-section[hidden] { display: none; }
+    .section-label {
+      padding: 3px 12px; font-size: 0.6875rem; color: var(--ui-text-tertiary);
+      background: var(--ui-bg-primary); border-bottom: 1px solid var(--ui-stroke-tertiary);
+    }
+    #error-frame { flex: 1; border: 0; width: 100%; background: var(--ui-bg-chrome); }
+    body[data-surface="chips"] #page-host { display: none; }
+    body[data-surface="chips"] #statusbar { height: 80px; }
+    body[data-surface="chips"] #chips { gap: 18px; transform: scale(1.3); transform-origin: center left; }
+    body[data-embed] #statusbar { height: 26px; }
+    body[data-embed] #statusbar-label { display: none; }
+    .flex { display: flex; } .inline-flex { display: inline-flex; } .grid { display: grid; }
+    .flex-col { flex-direction: column; } .flex-wrap { flex-wrap: wrap; }
+    .flex-1 { flex: 1 1 0%; } .items-center { align-items: center; }
+    .items-baseline { align-items: baseline; } .justify-between { justify-content: space-between; }
+    .self-start { align-self: flex-start; } .shrink-0 { flex-shrink: 0; }
+    .min-h-0 { min-height: 0; } .min-w-0 { min-width: 0; }
+    .h-full { height: 100%; } .w-full { width: 100%; }
+    .h-1\.5 { height: 0.375rem; } .w-3 { width: 0.75rem; } .w-px { width: 1px; }
+    .h-\[7px\] { height: 7px; } .w-\[19rem\] { width: 19rem; }
+    .relative { position: relative; } .absolute { position: absolute; }
+    .inset-y-0 { top: 0; bottom: 0; } .left-0 { left: 0; }
+    .-top-1 { top: -0.25rem; } .-bottom-1 { bottom: -0.25rem; }
+    .overflow-hidden { overflow: hidden; } .overflow-x-auto { overflow-x: auto; }
+    .overflow-y-auto { overflow-y: auto; } .rounded-full { border-radius: 9999px; }
+    .inline-block { display: inline-block; }
+    .gap-1 { gap: 0.25rem; } .gap-1\.5 { gap: 0.375rem; } .gap-2 { gap: 0.5rem; }
+    .gap-2\.5 { gap: 0.625rem; } .gap-3 { gap: 0.75rem; } .gap-5 { gap: 1.25rem; }
+    .gap-6 { gap: 1.5rem; } .gap-x-3 { column-gap: 0.75rem; } .gap-y-1 { row-gap: 0.25rem; }
+    .gap-y-2 { row-gap: 0.5rem; }
+    .space-y-1 > * + * { margin-top: 0.25rem; }
+    .space-y-1\.5 > * + * { margin-top: 0.375rem; }
+    .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+    .px-5 { padding-left: 1.25rem; padding-right: 1.25rem; }
+    .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+    .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+    .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+    .pt-0\.5 { padding-top: 0.125rem; } .pt-1 { padding-top: 0.25rem; }
+    .pt-2 { padding-top: 0.5rem; } .mt-auto { margin-top: auto; }
+    .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+    .border-t { border-top-width: 1px; border-top-style: solid; }
+    .border-\(--ui-stroke-secondary\) { border-color: var(--ui-stroke-secondary); }
+    .border-\(--ui-stroke-tertiary\) { border-color: var(--ui-stroke-tertiary); }
+    .bg-\(--ui-bg-quaternary\) { background-color: var(--ui-bg-quaternary); }
+    .bg-\(--ui-stroke-primary\) { background-color: var(--ui-stroke-primary); }
+    .bg-\(--ui-accent\) { background-color: var(--ui-accent); }
+    .bg-\(--ui-text-quaternary\) { background-color: var(--ui-text-quaternary); }
+    .text-foreground { color: var(--foreground); }
+    .text-\(--ui-text-secondary\) { color: var(--ui-text-secondary); }
+    .text-\(--ui-text-tertiary\) { color: var(--ui-text-tertiary); }
+    .text-\(--ui-text-quaternary\) { color: var(--ui-text-quaternary); }
+    .text-\(--ui-red\) { color: var(--ui-red); }
+    .rounded-lg { border-radius: 0.5rem; } .rounded-xl { border-radius: 0.75rem; }
+    .border { border-width: 1px; border-style: solid; }
+    .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+    .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .gap-x-2 { column-gap: 0.5rem; }
+    .items-start { align-items: flex-start; }
+    .mt-0\.5 { margin-top: 0.125rem; }
+    .whitespace-pre-wrap { white-space: pre-wrap; }
+    .break-words { overflow-wrap: break-word; }
+    .border-destructive\/30 { border-color: color-mix(in srgb, var(--dt-destructive) 30%, transparent); }
+    .bg-destructive\/10 { background-color: color-mix(in srgb, var(--dt-destructive) 10%, transparent); }
+    .text-destructive { color: var(--dt-destructive); }
+    .text-ds-warning { color: var(--portal-status-attention, var(--ui-status-warning)); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .text-\[10px\] { font-size: 10px; } .text-\[11px\] { font-size: 11px; }
+    .text-\[0\.625rem\] { font-size: 0.625rem; } .text-\[0\.6875rem\] { font-size: 0.6875rem; }
+    .text-\[0\.75rem\] { font-size: 0.75rem; } .text-\[0\.8125rem\] { font-size: 0.8125rem; }
+    .text-sm { font-size: 0.875rem; } .font-medium { font-weight: 500; }
+    .font-semibold { font-weight: 600; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .leading-none { line-height: 1; } .tracking-wide { letter-spacing: 0.04em; }
+    .uppercase { text-transform: uppercase; } .tabular-nums { font-variant-numeric: tabular-nums; }
+    .text-right { text-align: right; } .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cursor-default { cursor: default; } .cursor-pointer { cursor: pointer; }
+    .select-none { user-select: none; } .pointer-events-none { pointer-events: none; }
+    .transition-colors { transition: color 120ms, background-color 120ms; }
+    button { font-family: inherit; background: transparent; border: 0; color: inherit; }
+    @media (min-width: 640px) { .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+  <div id="shell">
+    <div id="top-pane">
+      <div id="page-host" data-plugin-root="page"></div>
+      <div id="tooltip-preview" data-plugin-root="tooltip" style="display:none"></div>
+    </div>
+    <div id="statusbar">
+      <span id="statusbar-label">Hermes Desktop Preview · Usage Kit · <span id="theme-label"></span></span>
+      <div id="chips" data-plugin-root="chips"></div>
+    </div>
+  </div>
+  <div id="error-section" hidden>
+    <div class="section-label">Same theme · error state (gateway RPC failures)</div>
+    <iframe id="error-frame" title="Usage Kit error state"></iframe>
+  </div>
+
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { host, setRpc } from '@hermes/plugin-sdk'
+    import plugin from '../desktop/plugin.js'
+    import { THEMES } from './themes.generated.mjs'
+
+    const params = new URLSearchParams(window.location.search)
+    const themeName = params.get('theme') || 'nous'
+    const requestedMode = params.get('mode') === 'light' ? 'light' : 'dark'
+    const surface = params.get('surface') || 'gallery'
+    const embedded = params.get('embed') === '1'
+    const theme = THEMES.find(t => t.name === themeName) || THEMES[0]
+    const variant = theme.variants.find(v => v.requestedMode === requestedMode) || theme.variants[0]
+
+    // Paint exactly the seeds applyTheme() paints; host-tokens.css resolves the rest.
+    for (const [k, v] of Object.entries(variant.seeds)) document.documentElement.style.setProperty(k, v)
+    document.documentElement.style.colorScheme = variant.renderedMode
+    document.documentElement.classList.toggle('dark', variant.renderedMode === 'dark')
+    document.documentElement.dataset.theme = variant.renderedMode
+    document.documentElement.dataset.hermesTheme = theme.name
+    document.documentElement.dataset.previewVariant = variant.key
+    const custom = document.createElement('style')
+    custom.id = 'theme-custom-css'
+    custom.textContent = variant.customCSS || ''
+    document.head.appendChild(custom)
+    document.body.dataset.surface = surface
+    if (embedded) document.body.dataset.embed = '1'
+    document.getElementById('theme-label').textContent = `${theme.label} · ${variant.renderedMode}`
+
+    if (surface === 'gallery') {
+      const section = document.getElementById('error-section')
+      section.hidden = false
+      const frame = document.getElementById('error-frame')
+      const q = new URLSearchParams({ theme: theme.name, mode: requestedMode, surface: 'error', embed: '1' })
+      frame.src = `./preview-themes.html?${q}`
+    }
+
+    const now = Date.now()
+    const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
+
+    const baseWindows = {
+      rolling: {
+        key: 'rolling', label: '5-hour', status: 'ok',
+        used_percent: 24, remaining_percent: 76,
+        resets_at: iso(now + 2.5 * 3600000), reset_in_seconds: 9000,
+        window_start: iso(now - 2.5 * 3600000), window_seconds: 18000,
+        elapsed_percent: 50.0, projected_percent: 48.0, on_pace: true, hits_limit_at: null
+      },
+      weekly: {
+        key: 'weekly', label: 'Weekly', status: 'ok',
+        used_percent: 68, remaining_percent: 32,
+        resets_at: iso(now + 3 * 86400000), reset_in_seconds: 259200,
+        window_start: iso(now - 4 * 86400000), window_seconds: 604800,
+        elapsed_percent: 57.1, projected_percent: 119.0, on_pace: false,
+        hits_limit_at: iso(now + 1.8 * 86400000)
+      },
+      monthly: {
+        key: 'monthly', label: 'Monthly', status: 'ok',
+        used_percent: 31, remaining_percent: 69,
+        resets_at: iso(now + 18 * 86400000), reset_in_seconds: 1555200,
+        window_start: iso(now - 12 * 86400000), window_seconds: 2592000,
+        elapsed_percent: 40.0, projected_percent: 77.5, on_pace: true, hits_limit_at: null
+      }
+    }
+
+    const usageFixture = {
+      ok: true, fetched_at: iso(now - 15000), source: 'https://opencode.ai/zen/go/v1/usage',
+      plan: 'OpenCode Go',
+      keys: [
+        {
+          index: 0, ordinal: 1, label: 'primary-pool', priority: 0, source: 'env:OPENCODE_GO_API_KEY',
+          pool_status: 'exhausted', active: false, benched: true, benched_until: iso(now + 3600000), ok: true,
+          windows: {
+            rolling: { ...baseWindows.rolling, used_percent: 100, remaining_percent: 0 },
+            weekly: { ...baseWindows.weekly, used_percent: 95, remaining_percent: 5 },
+            monthly: { ...baseWindows.monthly, used_percent: 70, remaining_percent: 30 }
+          }
+        },
+        {
+          index: 1, ordinal: 2, label: 'backup-pool', priority: 1, source: 'env:OPENCODE_GO_API_KEY_2',
+          pool_status: 'ok', active: true, benched: false, benched_until: null, ok: true, windows: baseWindows
+        }
+      ],
+      usable_keys: 2, skipped_keys: [], windows: baseWindows, error: null
+    }
+
+    const modelsFixture = {
+      ok: true, error: null, fetched_at: iso(now - 180000),
+      docs_url: 'https://opencode.ai/v2/docs/console/go',
+      api_base: 'https://opencode.ai/inference/go/v1',
+      plan: { price_usd_month: 10, five_hour_share: 0.2, weekly_share: 0.5, notes: [] },
+      promos: [{ model_key: 'deepseek-v4', name: 'DeepSeek V4', label: '2x cap · Ends Dec 31', monthly_usd: 120, monthly_before_usd: 60 }],
+      counts: { served: 3, with_caps: 2, catalog_mismatch: 0, price_from_catalog: 0 },
+      models: [
+        {
+          id: 'deepseek-v4', name: 'DeepSeek V4', input: 0.30, output: 1.20, cache_read: 0.03,
+          monthly_usd: 120, monthly_by_plan: { go: 120, 'go-plus': 360 }, cap_source: 'api',
+          req_month: 3200, released: '2026-09-22', promo: '2x cap · Ends Dec 31', in_docs: true,
+          price_source: 'api', price_check: 'match',
+          privacy: { training: 'not_used', retention: '0 days', zdr: true, note_key: 'ds' },
+          tiers: [{ label: 'peak hours (2x)', input: 0.60, output: 2.40, cache_read: 0.06 }]
+        },
+        {
+          id: 'qwen-3.7-plus', name: 'Qwen 3.7 Plus', input: 0.40, output: 1.60, cache_read: 0.04,
+          monthly_usd: 60, monthly_by_plan: { go: 60, 'go-plus': 180 }, cap_source: 'api',
+          req_month: 2400, released: '2026-07-15', promo: null, in_docs: true,
+          price_source: 'api', price_check: 'match',
+          privacy: { training: 'not_used', retention: '30 days', zdr: false, note_key: null }, tiers: []
+        },
+        {
+          id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash', input: 0.0, output: 0.0, cache_read: 0.0,
+          monthly_usd: null, monthly_by_plan: null, cap_source: null,
+          req_month: null, released: '2026-09-10', promo: null, in_docs: true,
+          price_source: 'api', price_check: 'match',
+          privacy: { training: 'not_used', retention: '0 days', zdr: true, note_key: null }, tiers: []
+        }
+      ],
+      announcements: [], privacy_notes: [{ key: 'ds', label: 'DeepSeek V4', text: 'Zero data retention on Go endpoints.' }],
+      docs_only: [], sources: { api: true, api_keyed: true, docs: true, catalog: true, catalog_age_s: 42 }, errors: []
+    }
+
+    // Surface selection: gallery shows the update banner + page + settings + chips;
+    // the embedded frame shows the error state under the very same theme.
+    const effectiveMode = surface === 'error' ? 'error'
+      : (surface === 'update' || surface === 'gallery') ? 'update' : 'normal'
+    // The forced session popover is useful in a standalone error preview, but
+    // in the gallery's embedded frame it overlaps the Settings panel.
+    window.__FORCE_POPOVER = effectiveMode === 'error' && !embedded
+
+    setRpc(async method => {
+      if (effectiveMode === 'error') throw new Error('Gateway RPC connection refused (code 503)')
+      if (method === 'session.stats') {
+        return {
+          model: 'deepseek-v4', provider: 'opencode-go',
+          input_tokens: 420000, prompt_tokens: 420000, output_tokens: 38000, completion_tokens: 38000,
+          cache_read_tokens: 315000, total_tokens: 458000, api_calls: 14, last_prompt_tokens: 48000,
+          context_length: 128000, context_source: 'native', compression_count: 1
+        }
+      }
+      return {}
+    })
+
+    const store = new Map()
+    const entries = []
+    const ctx = {
+      source: 'plugin:usage-kit',
+      register: c => { entries.push(c); return () => {} },
+      registerMany: cs => { entries.push(...cs); return () => {} },
+      onDispose: () => {}, onEvent: () => () => {},
+      os: { openExternal: async () => true, writeClipboard: async () => true },
+      storage: {
+        get: (k, f) => (store.has(k) ? store.get(k) : f),
+        set: (k, v) => { store.set(k, v) },
+        remove: k => { store.delete(k) }
+      },
+      rest: async p => {
+        if (p === '/meta') {
+          return {
+            ok: true, name: 'usage-kit', version: effectiveMode === 'update' ? '2.1.0' : '2.0.0',
+            features: { deepseek_rate: true, opencode_usage: true, opencode_go_key_present: true, opencode_go_key_count: 2, session_usage: true }
+          }
+        }
+        if (effectiveMode === 'error') {
+          if (p === '/opencode/usage') throw new Error('HTTP 502 Bad Gateway reaching OpenCode API')
+          if (p === '/opencode/models') return { ok: false, error: 'model list request failed: timeout' }
+          if (p.startsWith('/price')) return { ok: false, error: 'registry cache missing' }
+        }
+        if (p === '/opencode/usage') return usageFixture
+        if (p === '/opencode/models') return modelsFixture
+        if (p.startsWith('/price')) return { ok: true, model: 'deepseek-v4', provider: 'opencode-go', input: 0.30, output: 1.20, cache_read: 0.03, released: '2026-09-22' }
+        return { ok: true }
+      }
+    }
+
+    plugin.register(ctx)
+
+    const page = entries.find(e => e.id === 'page')
+    const chips = entries.filter(e => e.area === 'statusBar.right').sort((a, b) => (a.order || 0) - (b.order || 0))
+
+    createRoot(document.getElementById('page-host')).render(React.createElement(page.render))
+    createRoot(document.getElementById('chips')).render(
+      React.createElement(React.Fragment, null, chips.map(c => React.createElement(c.render, { key: c.id })))
+    )
+
+    if (effectiveMode === 'update') {
+      setTimeout(() => {
+        const tips = [...document.querySelectorAll('[data-tip]')].map(el => el.getAttribute('data-tip')).filter(Boolean)
+        const box = document.getElementById('tooltip-preview')
+        if (tips.length) { box.style.display = 'block'; box.textContent = 'Chip tooltip preview: ' + tips[0] }
+      }, 300)
+    }
+
+    window.__PREVIEW_READY = true
+  </script>
+</body>
+</html>

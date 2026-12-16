@@ -1,3 +1,7 @@
 {
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "test:contrast": "node contrast-check.mjs",
+    "test:themes": "node themes.mjs && node extract-host-tokens.mjs && node contrast-check.mjs"
+  }
 }
