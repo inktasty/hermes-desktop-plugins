@@ -197,7 +197,7 @@ Serve the repo root and open `verify/preview.html` (requires `verify/react-tier/
 ```bash
 python3 -m http.server 8765
 # Open http://127.0.0.1:8765/verify/preview.html?theme=dark&mode=normal
-# Modes: normal | update | error | session | nokey | deer
+# Modes: normal | update | error | session | nokey | deer | stale | deepseek-off | deepseek-on
 # Themes: dark | light
 ```
 

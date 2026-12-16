@@ -370,9 +370,17 @@
     })
 
     const store = new Map()
+    const deepseekToggleMode = mode === 'deepseek-off' || mode === 'deepseek-on'
     if (mode === 'deer') {
       store.set('settings_v2', { deerMode: true })
       store.set('migrated_v1', true)
+    }
+    if (mode === 'deepseek-on') {
+      store.set('settings_v2', { deepseekOnly: true })
+    }
+    if (deepseekToggleMode) {
+      store.set('migrated_v1', true)
+      host.state.model.set('anthropic/claude-sonnet')
     }
     const entries = []
     const ctx = {
@@ -407,6 +415,9 @@
           if (p === '/opencode/usage') throw new Error('HTTP 502 Bad Gateway reaching OpenCode API')
           if (p === '/opencode/models') return { ok: false, error: 'model list request failed: timeout' }
           if (p.startsWith('/price')) return { ok: false, error: 'registry cache missing' }
+        }
+        if (mode === 'stale' && p === '/opencode/usage') {
+          return { ...usageFixture, stale: true, fetched_at: iso(now - 2 * 3600000), error: 'usage endpoint returned no windows' }
         }
         if (p === '/opencode/usage') return usageFixture
         if (p === '/opencode/models') return modelsFixture
