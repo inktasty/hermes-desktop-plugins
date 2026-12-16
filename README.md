@@ -1,273 +1,182 @@
-# Hermes desktop plugins: DeepSeek Rate, OpenCode Go Usage, Session Usage
+# Usage Kit for Hermes Desktop (`usage-kit`)
 
-Three single-file plugins for the [Hermes desktop app](https://hermes-agent.nousresearch.com/docs).
-No build step: each is one plain-JavaScript ESM file the app loads and hot-reloads
-from disk.
+One unified native Hermes plugin package (`plugin.yaml` + FastAPI dashboard API + single-file desktop plugin) for [Hermes Agent](https://hermes-agent.nousresearch.com/docs) v1.0.4+.
 
-| Plugin | Adds |
-| --- | --- |
-| `deepseek-rate` | A status-bar chip showing whether DeepSeek is billing peak (2x) or off-peak right now, in the viewer's own clock. Colors only while a DeepSeek model is active in the focused session. |
-| `opencode-usage` | A status-bar chip plus a full page: the three OpenCode Go quota windows (5-hour, weekly, monthly) with usage vs. time-elapsed gauges, pace projections, reset countdowns, a Console button, and a models table with per-model prices, caps, promotions, and registry release dates. More than one OpenCode Go key on the gateway — a credential pool with a second key — gets its own set of windows per key. A key the pool has benched (`exhausted`, `invalid`, ...) is folded to one line with a chevron and its own used-share; click it to unfold that key's windows. Keys are numbered by position (`Key 1`, `Key 2`) instead of carrying whatever name the gateway config happens to use, and the chip says which one it is reporting: `Go (2/2) 16/9/9%`. A **Settings** section on the page chooses what the chip reports (the key in use, the combined pool, or one specific key) along with the refresh interval, the amber threshold, and whether the gateway's own credential names are shown. |
-| `session-usage` | A status-bar chip showing the focused session's cost, with a hover panel of tokens, cache-hit rate, API calls, context use, the model's registry release date, and the current model's per-1M-token rates. |
+No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`, and no custom updater. Everything installs and updates through Hermes's built-in plugin system.
 
-## Requirements
+## What it adds
 
-- The Hermes desktop app, build of upstream commit `6c3d4a4af70` or later.
-  Older builds fail every disk plugin with
-  `TypeError: Cannot convert undefined or null to object`.
-- A Hermes gateway the app is connected to (the plugins use gateway RPCs, and
-  they never hold your API keys themselves).
-- For `opencode-usage` only: an OpenCode Go subscription, with the key(s)
-  reachable by the gateway — in `.env` as `OPENCODE_GO_API_KEY` (extra keys as
-  `OPENCODE_GO_API_KEY_2`, `_3`, ...), or in the gateway's credential pool.
-  More than one key is fine: each key is reported on its own, whatever it is
-  named.
+| Feature | Surface | What it does |
+| --- | --- | --- |
+| **DeepSeek peak-rate** | Status-bar chip | Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. Colors green/amber only while a DeepSeek model is active for the focused session; neutral otherwise. |
+| **OpenCode Go usage** | Status-bar chip + full page (`/usage-kit`) + palette commands | Live 5-hour, weekly, and monthly quota windows with usage-vs-elapsed gauges, pace projections, reset countdowns, multi-key credential-pool support (benched keys fold into one expandable line), a sortable/filterable models table (prices, caps, promotions, ZDR footnotes, release dates), and a **Settings** panel. Automatically hides its chip (with an explanation on the page) when no OpenCode Go key exists on the gateway. |
+| **Session usage** | Status-bar chip + hover popover | Shows the focused session's cost (exact billed spend when available, otherwise an incremental token estimate via the gateway's `models_dev_cache.json`, including DeepSeek 2× peak doubling), plus tokens, cache-hit rate, API calls, context fill, model release date, per-1M-token rates, and visible error reasons if polling fails. |
 
 ## Install
 
-Easiest path: paste this one line into your Hermes agent and it does the whole
-thing.
+### Local gateway (Hermes Desktop and gateway on the same machine)
+
+Paste this prompt into your Hermes agent:
 
 ```text
-Install the desktop plugins in https://github.com/inktasty/hermes-desktop-plugins: clone the repo, follow its README, run ./install.sh (pass HERMES_HOME if the gateway home is not the default: ~/.hermes, or %LOCALAPPDATA%\hermes on a Windows gateway) so the plugins point at the gateway's scripts and land in the desktop-plugins folder on the machine running the app, then reload desktop plugins and confirm all three loaded.
+Install and enable the native Hermes plugin package inktasty/hermes-desktop-plugins (usage-kit) using `hermes plugins install inktasty/hermes-desktop-plugins --enable`, then tell me to turn on the Usage Kit desktop half in Capabilities -> Plugins.
 ```
 
-By hand instead:
+Or run the CLI command directly:
 
 ```bash
-git clone https://github.com/inktasty/hermes-desktop-plugins
-cd hermes-desktop-plugins
-./install.sh                      # gateway home defaults to ~/.hermes (Windows: %LOCALAPPDATA%\hermes)
-./install.sh /path/to/desktop-plugins   # ...or point it straight at the app folder
+hermes plugins install inktasty/hermes-desktop-plugins --enable
 ```
 
-`install.sh` copies the plugins into the app's `desktop-plugins/` folder, copies
-the three gateway scripts into `$HERMES_HOME/scripts/`, and rewrites the script
-paths inside the plugins to match your gateway home. It writes no config and
-changes no setting on your gateway. The one optional setting is described under
-[Optional: exact billed spend](#optional-exact-billed-spend).
+Then in Hermes Desktop: open **Capabilities → Plugins**, click **Rescan** if needed, and turn on the **Usage Kit** desktop switch (desktop halves ship opt-in).
 
-Where the plugin folder lives: **on the machine running the app**, not the
-gateway.
+### Remote gateway (Hermes Desktop on one machine, gateway on another)
 
-| App runs on | Folder |
-| --- | --- |
-| Linux / macOS | `~/.hermes/desktop-plugins/<id>/plugin.js` |
-| Windows | `%LOCALAPPDATA%\hermes\desktop-plugins\<id>\plugin.js` |
+Paste this prompt into your Hermes agent:
 
-On Windows, the app falls back to `<home>\AppData\Local\hermes` when
-`LOCALAPPDATA` is absent, and an upgraded install keeps using `<home>\.hermes`
-while that legacy home exists and the new default home does not.
+```text
+Guide me through installing inktasty/hermes-desktop-plugins (usage-kit) against my remote gateway via Hermes Desktop's Capabilities -> Plugins -> Install from Git so the agent half installs on the gateway and the desktop half clones locally, then confirm the Usage Kit desktop switch is enabled.
+```
 
-With a remote gateway (Windows app, Linux gateway) that means the Windows side.
-The folder name must match the plugin's `id`.
+Steps by hand:
 
-A brand-new plugin folder is not always noticed by a running app. If a chip
-does not appear, run **Reload desktop plugins** from the command palette (⌘K /
-Ctrl+K). Editing a file inside an already-loaded plugin hot-reloads in seconds.
+1. In Hermes Desktop, open **Capabilities → Plugins → Install from Git**.
+2. Enter `inktasty/hermes-desktop-plugins`, review the probe, and click **Install**.
+   - Hermes installs the agent + dashboard API half on the remote gateway.
+   - Electron clones the desktop half (`desktop/plugin.js`) locally onto the app machine.
+3. Turn on both the gateway plugin (if not auto-enabled) and the **Usage Kit** desktop switch.
 
-### Deploying to the app machine (remote gateway)
+> Do not install *only* via `hermes plugins install` on the remote gateway: native Desktop reconciles only local homes, so a remote-only install shows the desktop half as unavailable until installed via **Install from Git**.
 
-When the app's gateway is remote from the app (the app on Windows, the gateway
-elsewhere), install on each machine from its own clone of the repo.
+## Moving from the old `install.sh` version
 
-**1. On the gateway machine**, install the gateway scripts:
+Paste this prompt into your Hermes agent:
+
+```text
+Remove the old v1 install.sh copies of deepseek-rate, opencode-usage, and session-usage (desktop-plugins/{deepseek-rate,opencode-usage,session-usage} on the app machine and $HERMES_HOME/scripts/{opencode_go_usage.py,opencode_go_models.py,model_price_lookup.py} on the gateway), then install the unified v2 usage-kit package from inktasty/hermes-desktop-plugins.
+```
+
+Delete these old v1 paths by hand before or after installing v2:
+
+- **App machine (`desktop-plugins/` folder):**
+  - Linux / macOS: `~/.hermes/desktop-plugins/deepseek-rate/`, `~/.hermes/desktop-plugins/opencode-usage/`, `~/.hermes/desktop-plugins/session-usage/`
+  - Windows: `%LOCALAPPDATA%\hermes\desktop-plugins\deepseek-rate\`, `...\opencode-usage\`, `...\session-usage\`
+- **Gateway machine (`$HERMES_HOME/scripts/`):**
+  - `opencode_go_usage.py`
+  - `opencode_go_models.py`
+  - `model_price_lookup.py`
+
+**Settings migration:** On first load, Usage Kit automatically copies your previous `opencode-usage` settings and cached model list from localStorage (`hermes.plugin.opencode-usage.*`) into its unified storage once, then marks migration complete.
+
+## Updates
+
+Paste this prompt into your Hermes agent:
+
+```text
+Check for Usage Kit plugin updates with `hermes plugins check-updates` and apply any available update with `hermes plugins update usage-kit`.
+```
+
+How updates flow:
+
+- **Gateway half (`plugin_api.py` and backend logic):** updates natively through `hermes plugins check-updates`, `hermes plugins update usage-kit`, or Hermes's built-in `plugins.auto_apply`. Updated API routes remount automatically without restarting the gateway.
+- **Local Desktop app:** reconciles the updated `desktop/plugin.js` from `~/.hermes/plugins/usage-kit/` on next root resolution, **Capabilities → Plugins → Rescan**, or app restart.
+- **Remote native Desktop app:** Electron cannot read the remote gateway's plugin directory, so the local `desktop/plugin.js` does not auto-follow gateway updates. Usage Kit checks `GET /api/plugins/usage-kit/meta` against its baked desktop version:
+  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo** button, and the exact steps (**Capabilities → Plugins → Install from Git → `inktasty/hermes-desktop-plugins` → Force reinstall**).
+  - If the gateway half is **older**, the page notes `hermes plugins update usage-kit`.
+  - Nothing is ever triggered automatically.
+- **Browser Webapp (served by the gateway):** automatically serves the gateway's reconciled desktop copy.
+
+## Settings
+
+Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit: Open usage & settings`). The **Settings** section stores every choice in `ctx.storage`:
+
+- **DeepSeek peak-rate chip** — show or hide the DeepSeek status-bar chip (default: on).
+- **OpenCode Go chip & page** — enable or disable the OpenCode Go chip and quota/models view (default: on; chip auto-hides if no Go key is configured on the gateway).
+- **Session usage chip** — show or hide the session-cost chip and hover popover (default: on).
+- **Chip shows** *(multi-key pools only)* — `Key in use`, `Combined` (pool mean), or a specific `Key N`.
+- **Show the key position on the chip** — toggles the `(2/2)` marker for multi-key pools.
+- **Refresh every** — `30s`, `1m`, or `5m`.
+- **Dot turns amber at** — `60%`, `75%`, or `85%` (red always starts at `85%`).
+- **Show gateway credential names** — optionally display raw credential labels/sources alongside `Key 1` / `Key 2`.
+
+## Requirements
+
+- **Hermes Agent v1.0.4 or later** (`requires_hermes: ">=1.0.4"`).
+- **For OpenCode Go quota tracking (optional):** an OpenCode Go API key on the gateway — either `OPENCODE_GO_API_KEY` (plus `_2`, `_3`, ... for extra keys) in `$HERMES_HOME/.env`, or entries under `credential_pool["opencode-go"]` in `$HERMES_HOME/auth.json`. If no key is present, the DeepSeek and Session Usage chips keep working and the OpenCode Go chip hides itself cleanly.
+- **For exact billed spend on Nous-routed sessions (optional):** set `HERMES_DEV_CREDITS=1` in the gateway `.env` and restart the gateway. Without it, Session Usage shows token estimates labeled `(est.)`.
+
+## Privacy
+
+- API keys are read only inside the gateway process (`dashboard/opencode_go_usage.py` and `dashboard/opencode_go_models.py`) to call OpenCode's APIs; **no route ever returns a key, token, or secret**.
+- `GET /api/plugins/usage-kit/meta` returns only the package version and boolean/count feature availability.
+- DeepSeek peak-rate detection is pure UTC clock math and makes zero outbound network calls.
+- Session Usage price lookup reads only the gateway's local `models_dev_cache.json` file.
+- Zero analytics or telemetry.
+
+## FAQ & what it cannot do
+
+### Frequently asked questions
+
+- **Why is the OpenCode Go chip missing from my status bar?**
+  Either **OpenCode Go chip & page** is switched off in Settings, or the gateway reported no `OPENCODE_GO_API_KEY` in `.env` or `auth.json`. Open the **Usage Kit** page to see the exact status.
+- **Why does Session Usage show `—` for cost or release date?**
+  Either no turns have run yet, the local `models_dev_cache.json` has no entry/cost card for that model, or polling failed (the popover displays the exact reason).
+- **Why does a release date appear one day earlier west of UTC?**
+  Registry dates (`YYYY-MM-DD`) are UTC calendar dates rendered at UTC midnight in your local timezone so they match when the release arrived on your clock.
+
+### What this plugin cannot do
+
+- **Auto-update the desktop JS half on a remote native Desktop client.** Hermes v1.0.4 does not sync desktop halves from a remote gateway to native Electron; you must run **Install from Git → Force reinstall** when the update banner notifies you of a newer desktop version.
+- **Show OpenCode Go dollar spend or Zen balance.** OpenCode's API key usage endpoint returns percentage windows only; dollar spend and Zen balance require signing in to the OpenCode Console in a browser.
+- **Guarantee exact billing on non-Nous providers.** Non-Nous session costs are estimates derived from cached `models.dev` rates (and DeepSeek's documented 2× UTC peak windows). If a provider changes pricing before the local cache refreshes, estimates can lag.
+- **Override custom model pricing in the UI.** Rates come strictly from the gateway's `models_dev_cache.json`.
+
+## Development
+
+Edit the modular sources in `src/` and rebuild the single generated `desktop/plugin.js`:
 
 ```bash
-./install.sh                          # gateway home ~/.hermes (Windows: %LOCALAPPDATA%\hermes)
-HERMES_HOME=/opt/hermes ./install.sh  # ...or a non-default gateway home
+node tools/build-desktop.mjs          # rebuild desktop/plugin.js from src/*.js
+node tools/build-desktop.mjs --check  # fail if desktop/plugin.js is stale
+node --check desktop/plugin.js        # syntax check
 ```
 
-This copies the three scripts into `$HERMES_HOME/scripts/` and prints that path
-(`installed gateway scripts -> ...`); it is the `-ScriptsDir` for step 2. It also
-copies the plugins into the gateway machine's own `desktop-plugins/` folder
-(`~/.hermes/desktop-plugins/`, or `%LOCALAPPDATA%\hermes\desktop-plugins\` on
-Windows), which nothing reads unless an app runs there too.
-
-**2. On the app machine**, deploy the plugins pointed at the gateway's scripts:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy-windows.ps1 -ScriptsDir /opt/hermes/scripts
-```
-
-It replaces `__HERMES_SCRIPTS__` with the **gateway's** scripts path. That path
-lives on the gateway, not on this machine, so the script will not invent one:
-pass `-ScriptsDir`, or set `HERMES_HOME` in the same shell (when that really is
-the gateway home) and it is derived from that. The path must be absolute on the
-gateway (`/...`, `C:\...`, or `\\server\share\...`): the gateway runs it from
-each session's own working directory, so a relative path does not consistently
-name the scripts. Without `-AppDir`, the script follows the app's ordinary
-Windows home rules above; if the app uses a custom home, pass that folder with
-`-AppDir` because `HERMES_HOME` means the gateway home here. A wrong value does not fail at
-deploy time -- it surfaces later as a "no working python on the gateway shell"
-chip error -- so the run prints the path it baked in; confirm
-`<that path>/opencode_go_usage.py` exists on the gateway. Files already
-identical are left alone and printed as `unchanged`.
-
-### No manual path edits needed
-
-`install.sh` replaces the script directory token in the plugins with your
-gateway's scripts path, so after running it there is nothing to edit. The
-interpreter itself is detected at runtime: the plugin tries `python3`, then
-`python`, then `py -3`, and caches the first one that works. That makes a
-Windows-hosted gateway work even though `python3` there is usually the dead
-Microsoft Store alias: the plugin falls back to the real `python` or `py -3`
-automatically.
-
-## How the pricing estimate works
-
-Hermes' own cost estimator (`agent/usage_pricing.py`) only prices providers in
-its bundled official-docs table plus OpenRouter, so `session.usage` reports no
-cost for providers like `opencode-go`. `session-usage` fills the gap:
-
-1. Exact billed spend wins when the backend reports it
-   (`dev_credits_spent_micros`), labeled "Session cost".
-2. Otherwise `gateway-scripts/model_price_lookup.py` reads rates from the
-   gateway's local models.dev registry cache (`models_dev_cache.json` in the gateway
-   home: `~/.hermes/`, or `%LOCALAPPDATA%\hermes\` on a Windows gateway)
-   and the chip shows an estimate, labeled "(est.)".
-
-Two things worth knowing about the estimate:
-
-- **Peak doubles it, for DeepSeek models only.** DeepSeek bills peak at exactly
-  2x off-peak, 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday; weekends and
-  every other hour are off-peak. The registry lists the off-peak card, so the
-  plugin multiplies by 2 inside those windows. It gates that on both the model
-  slug and the provider, so a non-DeepSeek model on the same provider is never
-  doubled. Source: <https://api-docs.deepseek.com/quick_start/pricing>
-- **If your provider's catalog does not carry the model slug**, the lookup falls
-  back to whichever catalog provider does, and the panel says which card it
-  used ("Estimated at &lt;provider&gt; / &lt;model&gt; rates"). That is the one
-  place the estimate can be off.
-
-`deepseek-rate` needs no network at all: the tier is a pure function of the UTC
-clock, and the tooltip renders the peak windows in whatever timezone you are in.
-
-### Session Usage: when a value shows `—`
-
-The chip itself says `usage`, not `—`, when no cost is available; dashes appear
-in its hover panel. Zero tokens with usable rates show `$0.00`, not a dash.
-
-| The panel shows `—` when… | What to do |
-| --- | --- |
-| No session data has arrived (the panel says "No turns yet", rather than showing a cost row). | Focus a session, send a message, then click the chip or wait for the next poll. If polling fails, check the gateway connection: `session.stats` falls back to `session.usage`, and live usage can still update the panel. |
-| **Session cost (est.)** has neither billed spend nor an estimate: rates are still loading or do not match the session's model/provider. | Click the chip or wait for the next poll. A previously accumulated estimate can remain visible while rates are unavailable. |
-| The pricing script fails, leaving no estimate. | Read the panel's error; re-run `install.sh` on the gateway for missing scripts, redeploy app-side plugins with the correct gateway script path, and check gateway Python / `shell.exec`. For a missing or unreadable models.dev cache, restore the gateway's cache, then click the chip to retry. |
-| The registry has no matching model or no usable input/output prices, leaving no estimate. | Check the session's model/provider and update the gateway's models.dev cache if stale. No plugin reload is needed: once a successful lookup is six hours old, the next poll or chip click refreshes it. The panel keeps showing the last rate card while the refresh is pending. Unpublished prices cannot be estimated. An unknown provider alone is not fatal: other provider catalogs are searched. |
-| **Released** has no valid registry date (for example, before the first lookup completes or after a lookup fails). | Wait for lookup or resolve its error. If the registry publishes no date, no action is needed; sending a message cannot supply one. |
-| A per-token rate is non-finite after rate calculation. | Check the registry rate data; this is not a zero price. Normally incomplete rate cards are hidden entirely. |
-
-### Optional: exact billed spend
-
-The "Session cost" row shows the provider's real billed amount only when both of
-these are true: the **gateway** process runs with `HERMES_DEV_CREDITS=1`, and the
-focused session is routed through **Nous's own API**, because the figure arrives as
-response headers from Nous. A session on any other provider (OpenCode Go, xAI,
-OpenRouter) never carries it, so its row stays an estimate no matter what the flag
-says.
-
-Nothing enables the flag for you, and that is deliberate: the field is a development
-readout that upstream gates on purpose, and while the flag is on the gateway logs a
-credits line for every response. Turn it on only if both conditions above are true
-for you.
-
-The flag has to reach the gateway process, which reads its own environment, so the
-gateway's `.env` is the reliable place: `$HERMES_HOME/.env`, which by default is
-`~/.hermes/.env` for whoever runs the gateway, or `%LOCALAPPDATA%\hermes\.env` on
-a Windows gateway (falling back to `~\AppData\Local\hermes\.env` when
-`LOCALAPPDATA` is unset):
+Run all offline verification checks:
 
 ```bash
-echo 'HERMES_DEV_CREDITS=1' >> ~/.hermes/.env
-hermes gateway restart   # a running process only picks it up at startup
+# Python dashboard modules, FastAPI routes, and privacy checks
+python3 -m unittest discover -s tests -v
+
+# Privacy scanner (tracked files)
+python3 verify/privacy.py
+
+# Offline harness across multiple timezones
+cd verify && TZ=UTC node harness.mjs
+cd verify && TZ=America/Los_Angeles node harness.mjs
+cd verify && TZ=Australia/Sydney node harness.mjs
+
+# Tailwind class audit against Hermes Desktop v1.0.4 sources
+cd verify && DESKTOP_SRC=/path/to/hermes-agent/apps/desktop/src node class-audit.mjs --strict
+
+# Real React 19 lifecycle tier (zero warnings gate) + mutation proof
+cd verify/react-tier && npm ci && TZ=UTC node run.mjs && TZ=UTC node mutation-proof.mjs
+
+# Hermes native package validation
+hermes plugins validate .
+hermes plugins doctor . --ci
 ```
 
-A service unit's own `Environment=` line works the same way. There is no `config.yaml`
-setting for it: the flag is read from the gateway process's environment, so
-`hermes config set` cannot reach it.
+### Local browser preview
 
-Without the flag the row is labeled "Session cost (est.)" and shows the estimate
-described above, which works on every provider.
-
-## Uninstall
-
-`uninstall.sh` is the inverse of `install.sh`: it removes each plugin's `plugin.js`
-from the app's `desktop-plugins/` directory, plus the plugin folder once it is
-empty, and the three scripts from the gateway's `scripts/` directory. It writes no
-config and touches nothing else: a plugin folder holding other files is kept.
+Serve the repo root and open `verify/preview.html` (requires `verify/react-tier/node_modules` from `npm ci` above):
 
 ```bash
-./uninstall.sh                      # app plugin folder defaults per-OS
-./uninstall.sh /path/to/desktop-plugins
-HERMES_HOME=/opt/hermes ./uninstall.sh
+python3 -m http.server 8765
+# Open http://127.0.0.1:8765/verify/preview.html?theme=dark&mode=normal
+# Modes: normal | update | error | session | nokey
+# Themes: dark | light
 ```
 
-It removes only the app-side plugin files and the gateway scripts it installed; a
-chip disappears after **Reload desktop plugins** from the command palette.
+## License
 
-With a remote gateway, run it on each machine, from that machine's clone:
-
-- **Gateway machine:** `./uninstall.sh` (or `HERMES_HOME=/opt/hermes ./uninstall.sh`)
-  removes the scripts, plus the plugin copies `install.sh` left there.
-- **App machine (Windows):** `./uninstall.sh` from Git Bash removes the plugin
-  files under `%LOCALAPPDATA%\hermes\desktop-plugins\`; its gateway-script
-  lines print `absent`, since the scripts live on the gateway. Without Git Bash,
-  delete `plugin.js` from the three `<id>` folders there by hand.
-
-## Verify before trusting it
-
-`verify/` is an offline harness: stub `@hermes/plugin-sdk` and React modules,
-the real plugin files imported as-is, a mini renderer, and a hook-count oracle
-that fails if a component ever calls a different number of hooks between
-renders (the React #310 trap). Its fixtures are synthetic and generated relative
-to the current clock, so nothing goes stale and no account data is involved.
-
-```bash
-cd verify
-PLUGIN_SRC=../desktop-plugins node harness.mjs
-
-# On Windows (PowerShell):
-$env:PLUGIN_SRC='../desktop-plugins'; node harness.mjs
-```
-
-The isolated real-React lifecycle tier runs effects, atom subscriptions, state updates and cleanup in jsdom (also in CI): `cd verify/react-tier && npm ci && TZ=UTC node run.mjs` (Node 22.22.2+).
-
-It also sweeps all 192 hours of an 8-day window against an independently
-written peak-tier oracle and checks the tooltip against the viewer's own
-timezone, so run it under more than one `TZ` to see the tooltip follow the zone.
-
-To confirm a plugin really loaded in a running app, the app's log is the only
-remote-visible proof: `%LOCALAPPDATA%\hermes\logs\desktop.log` on Windows,
-lines tagged `[plugins]`. A successful load is silent; `runtime load failed
-(<id>)` means it never registered.
-
-## Contributing a plugin
-
-Pull requests are welcome. A plugin lands in the same shape as the three here, and
-the shape is what keeps them cheap to load:
-
-- `desktop-plugins/<id>/plugin.js`, one file, no build step, the folder name equal
-  to the plugin's `id`.
-- A row in the table at the top of this README saying what it adds.
-- An entry in `PLUGIN_IDS` in `install.sh` if it needs installing there.
-- A case in `verify/harness.mjs` that asserts what it must get right. The harness
-  and the class audit are the review, and `.github/workflows/ci.yml` runs both
-  (the harness under three `TZ` values) plus the `gateway-scripts` unit tests.
-
-Two things that bite every new plugin, both learned the hard way:
-
-1. **The app only compiles the CSS classes its own source uses.** A Tailwind class
-   that appears nowhere in the app does nothing at all, silently, which is how a
-   raised footnote mark and a full-width table divider went missing. Use inline
-   styles for anything the app might not already use, and run
-   `node verify/class-audit.mjs` before opening a PR.
-2. **A plugin folder is not always noticed by a running app.** Reload desktop
-   plugins from the command palette after adding one.
-
-Run the harness under at least two `TZ` values before opening a PR. A date that looks
-right in one zone and lands a day early in another is the bug that ships.
-
-## Credits
-
-Shared as-is under the MIT license. The DeepSeek peak windows and rates are
-DeepSeek's published table.
+MIT.

@@ -1,29 +1,11 @@
 name: CI
 
-# The harness and the class audit ARE this repo's review (there is no other gate).
-# The README asks for the harness under at least two TZs: a date that looks right
-# in one zone often lands a day early in another, so the tooltip/date assertions
-# are only meaningful across zones.
 on:
   push:
     branches: ['**']
   pull_request:
 
 jobs:
-  windows-deploy:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Deploy assertions (PowerShell)
-        run: pwsh -NoProfile -File verify/deploy-windows.test.ps1
-      - name: Deploy assertions (Windows PowerShell 5.1)
-        run: powershell -NoProfile -File verify/deploy-windows.test.ps1
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-      - name: Windows shell quoting assertions
-        run: node verify/windows-shell.test.mjs
-
   privacy:
     runs-on: ubuntu-latest
     steps:
@@ -35,8 +17,6 @@ jobs:
           python-version: '3.x'
       - name: Check tracked files for private data
         run: python3 verify/privacy.py
-      # Commit messages are public as soon as a branch is pushed, so check every
-      # commit the PR or push adds, not just the files they leave behind.
       - name: Check commit messages for private data
         env:
           EVENT: ${{ github.event_name }}
@@ -58,7 +38,7 @@ jobs:
           fi
           python3 verify/privacy.py --commits "$range"
 
-  harness:
+  build-and-harness:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -69,18 +49,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify generated desktop/plugin.js is up to date and valid JS
+        run: |
+          node tools/build-desktop.mjs --check
+          node --check desktop/plugin.js
       - name: Harness (TZ=${{ matrix.tz }})
         working-directory: verify
         env:
           TZ: ${{ matrix.tz }}
-          PLUGIN_SRC: ../desktop-plugins
         run: node harness.mjs
-      - name: Check out desktop sources for class audit
+      - name: Check out Hermes Desktop v1.0.4 sources for class audit
         uses: actions/checkout@v4
         with:
           repository: NousResearch/hermes-agent
-          # Bump the desktop source pin in its own PR.
-          ref: 109fd8161a509db5a00942152ba48882e446e8b0
+          ref: 3158e0779add50282a6fa69e16e4eb2a26a9a623
           sparse-checkout: apps/desktop
           path: hermes-agent
       - name: Class audit (TZ=${{ matrix.tz }})
@@ -88,7 +70,7 @@ jobs:
         env:
           TZ: ${{ matrix.tz }}
           DESKTOP_SRC: ${{ github.workspace }}/hermes-agent/apps/desktop/src
-        run: node class-audit.mjs
+        run: node class-audit.mjs --strict
 
   react-tier:
     runs-on: ubuntu-latest
@@ -97,7 +79,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Real React lifecycle tier
+      - name: Real React 19 lifecycle tier (zero warnings)
         working-directory: verify/react-tier
         env:
           TZ: UTC
@@ -109,6 +91,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
-      - name: Stdlib unittest for gateway-scripts
-        run: python3 -m unittest discover -s gateway-scripts/tests -v
+          python-version: '3.12'
+      - name: Install dashboard test dependencies
+        run: pip install --quiet fastapi httpx pyyaml
+      - name: Run dashboard module, FastAPI route, and privacy tests
+        run: python3 -m unittest discover -s tests -v
+
+  hermes-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Check out Hermes Agent v1.0.4
+        uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 3158e0779add50282a6fa69e16e4eb2a26a9a623
+          path: hermes-agent
+      - name: Install Hermes Agent v1.0.4 CLI for plugin validation
+        run: pip install --quiet -e ./hermes-agent fastapi httpx pyyaml
+      - name: Validate and doctor package
+        env:
+          HERMES_HOME: ${{ runner.temp }}/hermes-home
+          HERMES_DISABLE_LAZY_INSTALLS: '1'
+        run: |
+          timeout 120 hermes plugins validate .
+          timeout 120 hermes plugins doctor . --ci
