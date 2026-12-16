@@ -2,6 +2,11 @@
 
 All notable changes to Usage Kit (`inktasty/hermes-desktop-plugins`) are documented in this file.
 
+## [2.0.1] - 2026-12-15
+
+### Docs
+- **Hermes Desktop v1.0.4 layout naming:** installation and update instructions now name **Hermes Market** (called **Capabilities** in the classic layout) -> **Plugins** -> **Install from Git** (the **+** button), and the in-app update banner points to the same path with **Advanced** -> **Force reinstall (replace if already installed)**.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

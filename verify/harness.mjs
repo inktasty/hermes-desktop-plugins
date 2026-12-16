@@ -533,7 +533,7 @@ async function testDeepseekRate() {
     const { mod } = await loadPlugin()
     const { ctx, contributions, disposers, storageGets, store: capStore } = captureCtx({
       restHandler: async p => {
-        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
+        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.1', features: { opencode_go_key_present: true } }
         return { ok: true }
       }
     })
@@ -608,7 +608,7 @@ async function testDeepseekRate() {
     tickTimer.fn()
     for (const mode of ['canonical', 'legacy']) {
       const m = await loadPlugin()
-      const c = captureCtx({ restHandler: async () => ({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }) })
+      const c = captureCtx({ restHandler: async () => ({ ok: true, version: '2.0.1', features: { opencode_go_key_present: true } }) })
       sdk.requests.length = 0
       let modelResp = 'deepseek/deepseek-v4'
       sdk.setRpc(async (method) => {
@@ -655,7 +655,7 @@ async function testDeepseekRate() {
       const m = await loadPlugin()
       const c = captureCtx({
         initialStorage: { settings_v2: { enableSession: false }, migrated_v1: true },
-        restHandler: async () => ({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } })
+        restHandler: async () => ({ ok: true, version: '2.0.1', features: { opencode_go_key_present: true } })
       })
       const pending = []
       sdk.setRpc(method => {
@@ -860,7 +860,7 @@ async function testSessionUsage() {
       }
       const c = captureCtx({
         restHandler: async p => {
-          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p === '/meta') return { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } }
           if (p.startsWith('/price')) {
             priceCalls.push(p)
             if (priceMode === 'fail-beta' && p.includes('prov-beta')) return { ok: false, error: 'beta lookup failed' }
@@ -984,7 +984,7 @@ async function testSessionUsage() {
       const m = await loadPlugin()
       const pending = []
       const c = captureCtx({
-        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : { ok: false, error: 'none' })
+        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } } : { ok: false, error: 'none' })
       })
       sdk.setRpc(method => {
         if (method === 'session.stats') return Promise.reject(new Error('no stats'))
@@ -1291,9 +1291,9 @@ async function testOpencodeUsageFull() {
       JSON.stringify(cap.restCalls.slice(refreshCountBefore).map(c => c.path)))
 
     // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo name)
-    check('update-nudge: page shows exact Install from Git and Force reinstall labels',
-      pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.0.') &&
-      pageOut.text.includes('In Capabilities, then Plugins, reinstall inktasty/hermes-desktop-plugins under Advanced with Force reinstall (replace if already installed).'),
+    check('update-nudge: page shows layout-neutral Hermes Market and Force reinstall labels',
+      pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.1.') &&
+      pageOut.text.includes('In Hermes Market (Capabilities in the classic layout), open Plugins, reinstall inktasty/hermes-desktop-plugins with Install from Git (the + button), and turn on Force reinstall (replace if already installed) under Advanced.'),
       pageOut.text)
     primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins').props.onClick()
     check('update-nudge: Open Plugins navigates to /capabilities?tab=plugins', sdk.navigations.includes('/capabilities?tab=plugins'))
@@ -1337,7 +1337,7 @@ async function testOpencodeUsageFull() {
     check('update-nudge: gateway-older shows CLI update command',      olderPage.text.includes('Hermes has an older Usage Kit') && olderPage.text.includes('hermes plugins update usage-kit'))
 
     // No Go key -> chip auto-hides, page explains why
-    metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: false, opencode_go_key_count: 0 } }
+    metaResp = { ok: true, name: 'usage-kit', version: '2.0.1', features: { opencode_go_key_present: false, opencode_go_key_count: 0 } }
     refreshCmd.data.run()
     await settle()
     const noKeyChip = render(chipContrib.render)
@@ -1353,7 +1353,7 @@ async function testOpencodeUsageFull() {
       noKeyPage.text.includes('Models on Go') && noKeyPage.text.includes('Alpha 1'), noKeyPage.text)
 
     // One-key layout: no per-key header, plain window grid renders
-    metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true, opencode_go_key_count: 1 } }
+    metaResp = { ok: true, name: 'usage-kit', version: '2.0.1', features: { opencode_go_key_present: true, opencode_go_key_count: 1 } }
     usageResp = makeSnapshot(now)
     refreshCmd.data.run()
     await settle()
@@ -1389,7 +1389,7 @@ async function testOpencodeUsageFull() {
       const oldModels = { ...modelsPayload, fetched_at: new Date(now - 3 * 3600000).toISOString() }
       const c = captureCtx({
         initialStorage: { models_v3: oldModels, migrated_v1: true },
-        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : makeSnapshot(now))
+        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } } : makeSnapshot(now))
       })
       m.mod.register(c.ctx)
       await settle()
@@ -1414,7 +1414,7 @@ async function testOpencodeUsageFull() {
       const failedSnap = { ...makeSnapshot(now), keys: badKeys, usable_keys: badKeys.length }
       const c = captureCtx({
         restHandler: async p => {
-          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p === '/meta') return { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } }
           if (p === '/opencode/usage') return failedSnap
           if (p === '/opencode/models') return modelsPayload
           return { ok: true }
@@ -1454,7 +1454,7 @@ async function testOpencodeUsageFull() {
       }
       const c = captureCtx({
         restHandler: async p => {
-          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p === '/meta') return { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } }
           if (p === '/opencode/usage') return staleNow ? staleSnap : freshSnap
           if (p === '/opencode/models') return modelsPayload
           return { ok: true }
@@ -1490,7 +1490,7 @@ async function testOpencodeUsageFull() {
       const pendingModels = []
       const c = captureCtx({
         restHandler: p => {
-          if (p === '/meta') return Promise.resolve({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } })
+          if (p === '/meta') return Promise.resolve({ ok: true, version: '2.0.1', features: { opencode_go_key_present: true } })
           if (p === '/opencode/usage') return new Promise((resolve, reject) => pendingUsage.push({ resolve, reject }))
           if (p === '/opencode/models') return new Promise((resolve, reject) => pendingModels.push({ resolve, reject }))
           return Promise.resolve({ ok: true })
@@ -1596,7 +1596,7 @@ async function testDeerMode() {
     sdk.host.state.model.set('deepseek/deepseek-v4')
     const cap = captureCtx({
       restHandler: async p => {
-        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
+        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.1', features: { opencode_go_key_present: true } }
         if (p === '/opencode/usage') return makeSnapshot(now)
         if (p === '/opencode/models') return makeModelsPayload(now)
         return { ok: true }
@@ -1679,7 +1679,7 @@ async function testDeerMode() {
     cap.disposers.forEach(d => d())
     const restartCap = captureCtx({
       initialStorage: { settings_v2: { deerMode: true }, migrated_v1: true },
-      restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : { ok: true })
+      restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.1', features: { opencode_go_key_present: true } } : { ok: true })
     })
     mod.register(restartCap.ctx)
     await settle()

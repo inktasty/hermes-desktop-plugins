@@ -1029,7 +1029,7 @@ function UpdateBanner({ meta }) {
           }),
           jsx('span', {
             className: 'text-[0.6875rem] text-(--ui-text-secondary)',
-            children: 'In Capabilities, then Plugins, reinstall ' + REPO + ' under Advanced with Force reinstall (replace if already installed).'
+            children: 'In Hermes Market (Capabilities in the classic layout), open Plugins, reinstall ' + REPO + ' with Install from Git (the + button), and turn on Force reinstall (replace if already installed) under Advanced.'
           })
         ]
       }),

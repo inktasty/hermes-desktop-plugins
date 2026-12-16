@@ -20,7 +20,7 @@ No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`
 Paste this prompt into your Hermes agent:
 
 ```text
-Install and enable the native Hermes plugin package inktasty/hermes-desktop-plugins (usage-kit) using `hermes plugins install inktasty/hermes-desktop-plugins --enable`, then tell me to turn on the Usage Kit desktop half in Capabilities -> Plugins.
+Install and enable the native Hermes plugin package inktasty/hermes-desktop-plugins (usage-kit) using `hermes plugins install inktasty/hermes-desktop-plugins --enable`, then tell me to turn on the Usage Kit desktop half in Hermes Market (Capabilities in the classic layout) -> Plugins.
 ```
 
 Or run the CLI command directly:
@@ -29,19 +29,19 @@ Or run the CLI command directly:
 hermes plugins install inktasty/hermes-desktop-plugins --enable
 ```
 
-Then in Hermes Desktop: open **Capabilities → Plugins**, click **Rescan** if needed, and turn on the **Usage Kit** desktop switch (desktop halves ship opt-in).
+Then in Hermes Desktop: open **Hermes Market** (called **Capabilities** in the classic layout) → **Plugins**, click **Rescan** if needed, and turn on the **Usage Kit** desktop switch (desktop halves ship opt-in).
 
 ### Remote gateway (Hermes Desktop on one machine, gateway on another)
 
 Paste this prompt into your Hermes agent:
 
 ```text
-Guide me through installing inktasty/hermes-desktop-plugins (usage-kit) against my remote gateway via Hermes Desktop's Capabilities -> Plugins -> Install from Git so the agent half installs on the gateway and the desktop half clones locally, keeping the Desktop UI target checked, then confirm the Usage Kit desktop switch is enabled.
+Guide me through installing inktasty/hermes-desktop-plugins (usage-kit) against my remote gateway via Hermes Desktop's Hermes Market (Capabilities in the classic layout) -> Plugins -> Install from Git (the + button) so the agent half installs on the gateway and the desktop half clones locally, keeping the Desktop UI target checked, then confirm the Usage Kit desktop switch is enabled.
 ```
 
 Steps by hand:
 
-1. In Hermes Desktop, open **Capabilities → Plugins → Install from Git**.
+1. In Hermes Desktop, open **Hermes Market** (called **Capabilities** in the classic layout) → **Plugins** → **Install from Git** (the **+** button in the redesigned header; a text button in the classic layout).
 2. Enter `inktasty/hermes-desktop-plugins`, review the probe, keep the **Desktop UI** target checked (the dialog's note says it installs into this app's local desktop-plugins folder), and click **Install**.
    - Hermes installs the agent + dashboard API half on the remote gateway.
    - Electron clones the desktop half (`desktop/plugin.js`) locally onto the app machine.
@@ -49,7 +49,7 @@ Steps by hand:
 
 > To reinstall an existing copy from the same dialog, open **Advanced** and turn on **Force reinstall (replace if already installed)**.
 >
-> Do not install *only* via `hermes plugins install` on the remote gateway: native Desktop reconciles only local homes, so a remote-only install shows the desktop half as unavailable until installed via **Install from Git** with **Desktop UI** checked.
+> Do not install *only* via `hermes plugins install` on the remote gateway: native Desktop reconciles only local homes, so a remote-only install shows the desktop half as unavailable until installed via **Hermes Market** (or **Capabilities** in the classic layout) → **Plugins** → **Install from Git** (the **+** button) with **Desktop UI** checked.
 
 ## Moving from the old `install.sh` version
 
@@ -82,9 +82,9 @@ Check for Usage Kit plugin updates with `hermes plugins check-updates` and apply
 How updates flow:
 
 - **Gateway half (`plugin_api.py` and backend logic):** updates natively through `hermes plugins check-updates`, `hermes plugins update usage-kit`, or Hermes's built-in `plugins.auto_apply`. Updated API routes remount automatically without restarting the gateway.
-- **Local Desktop app:** reconciles the updated `desktop/plugin.js` from `~/.hermes/plugins/usage-kit/` on next root resolution, **Capabilities → Plugins → Rescan**, or app restart.
+- **Local Desktop app:** reconciles the updated `desktop/plugin.js` from `~/.hermes/plugins/usage-kit/` on next root resolution, **Hermes Market** (or **Capabilities** in the classic layout) → **Plugins** → **Rescan**, or app restart.
 - **Remote native Desktop app:** Electron cannot read the remote gateway's plugin directory, so the local `desktop/plugin.js` does not auto-follow gateway updates. Usage Kit checks `GET /api/plugins/usage-kit/meta` against its baked desktop version:
-  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo name** button, and the exact app wording (**In Capabilities, then Plugins, reinstall `inktasty/hermes-desktop-plugins` under Advanced with Force reinstall (replace if already installed)**).
+  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo name** button, and the exact app wording (**In Hermes Market (Capabilities in the classic layout), open Plugins, reinstall `inktasty/hermes-desktop-plugins` with Install from Git (the + button), and turn on Force reinstall (replace if already installed) under Advanced.**).
   - If the gateway half is **older**, the page notes `hermes plugins update usage-kit`.
   - Nothing is ever triggered automatically.
 - **Browser Webapp (served by the gateway):** automatically serves the gateway's reconciled desktop copy.
@@ -134,7 +134,7 @@ Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit:
 
 ### What this plugin cannot do
 
-- **Auto-update the desktop JS half on a remote native Desktop client.** Hermes v1.0.4 does not sync desktop halves from a remote gateway to native Electron; you must run **Install from Git**, keep **Desktop UI** checked, and turn on **Force reinstall (replace if already installed)** under **Advanced** when the update banner notifies you of a newer desktop version.
+- **Auto-update the desktop JS half on a remote native Desktop client.** Hermes v1.0.4 does not sync desktop halves from a remote gateway to native Electron; you must open **Hermes Market** (called **Capabilities** in the classic layout) → **Plugins**, click **Install from Git** (the **+** button), keep **Desktop UI** checked, and turn on **Force reinstall (replace if already installed)** under **Advanced** when the update banner notifies you of a newer desktop version.
 - **Show OpenCode Go dollar spend or Zen balance.** OpenCode's API key usage endpoint returns percentage windows only; dollar spend and Zen balance require signing in to the OpenCode Console in a browser.
 - **Guarantee exact billing on non-Nous providers.** Non-Nous session costs are estimates derived from cached `models.dev` rates (and DeepSeek's documented 2× UTC peak windows). If a provider changes pricing before the local cache refreshes, estimates can lag.
 - **Override custom model pricing in the UI.** Rates come strictly from the gateway's `models_dev_cache.json`.

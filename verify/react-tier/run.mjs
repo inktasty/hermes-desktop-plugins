@@ -31,7 +31,7 @@ const PRICE_PAYLOAD = { ok: true, model: 'synthetic-model', provider: 'synthetic
 const META_PAYLOAD = {
   ok: true,
   name: 'usage-kit',
-  version: '2.0.0',
+  version: '2.0.1',
   features: { deepseek_rate: true, opencode_usage: true, opencode_go_key_present: true, opencode_go_key_count: 1, session_usage: true }
 }
 const USAGE_PAYLOAD = {
