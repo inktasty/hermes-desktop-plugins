@@ -776,30 +776,30 @@ async function testSessionUsage() {
       est: a1, error: null, pollError: null, rates: { ...rates, released: null }
     })
     check('session panel lists input/output/cost rows',
-      panelOff.text.includes('Input tokens') && panelOff.text.includes('Output tokens') && panelOff.text.includes('Session cost (est.)'))
+      panelOff.text.includes('Input tokens') && panelOff.text.includes('Output tokens') && panelOff.text.includes('Estimated cost'))
     check('session panel labels Released row', panelOff.text.includes('Released'))
     check('session panel with no registry date explains the dash', panelOff.titles.some(t => /no release date/i.test(t)))
-    check('session panel shows off-peak rates block caption', panelOff.text.includes('Rates per 1M tokens'))
+    check('session panel shows prices block caption', panelOff.text.includes('Prices per 1 million tokens'))
     check('session panel rate line has three labelled amounts',
-      panelOff.text.includes('in $1.00') && panelOff.text.includes('out $2.00') && panelOff.text.includes('cache $0.10'), panelOff.text)
+      panelOff.text.includes('Input $1.00') && panelOff.text.includes('Output $2.00') && panelOff.text.includes('Cache read $0.10'), panelOff.text)
     check('session rates block is not one crowded label/value row',
-      !panelOff.text.includes('in / out / cache'))
+      !panelOff.text.includes('Input / Output / Cache read'))
 
     const panelPeak = render(SessionPanel, {
       u: { model: 'deepseek-v4', input: 2000000, output: 500000, total: 2500000, calls: 4 },
       est: aPeak, error: null, pollError: null, rates: { ...rates, released: '2026-09-22' }
     })
-    check('session peak panel labels block as peak rates', panelPeak.text.includes('Peak rates per 1M tokens (2×)'))
+    check('session peak panel labels block as peak prices', panelPeak.text.includes('Peak prices per 1 million tokens (2x)'))
     check('session peak panel doubles all three rates',
-      panelPeak.text.includes('in $2.00') && panelPeak.text.includes('out $4.00') && panelPeak.text.includes('cache $0.20'), panelPeak.text)
+      panelPeak.text.includes('Input $2.00') && panelPeak.text.includes('Output $4.00') && panelPeak.text.includes('Cache read $0.20'), panelPeak.text)
     check('session dated+priced model shows viewer-zone date and rates',
-      panelPeak.text.includes(viewerDateLabel('2026-09-22')) && panelPeak.text.includes('Peak rates per 1M tokens'))
+      panelPeak.text.includes(viewerDateLabel('2026-09-22')) && panelPeak.text.includes('Peak prices per 1 million tokens'))
 
     const panelEmpty = render(SessionPanel, {
       u: {}, est: null, error: null, pollError: null, rates: { ...rates, released: '2026-09-22' }
     })
     check('session empty-state panel shows no-turns message', panelEmpty.text.includes('No turns yet in this session'))
-    check('session empty-state panel shows rate block', panelEmpty.text.includes('Rates per 1M tokens'))
+    check('session empty-state panel shows rate block', panelEmpty.text.includes('Prices per 1 million tokens'))
     check('session empty-state popover has no duplicated This session line', (panelEmpty.text.match(/This session/g) || []).length === 1)
     check('session empty-state popover has no duplicated No turns line', (panelEmpty.text.match(/No turns yet/g) || []).length === 1)
 
@@ -808,8 +808,8 @@ async function testSessionUsage() {
       est: null, error: null, pollError: null, rates: { ok: true, model: 'dated-model', released: '2026-09-22' }
     })
     check('session date-only renders viewer-zone date', panelDateOnly.text.includes(viewerDateLabel('2026-09-22')))
-    check('session date-only never renders rates block', !panelDateOnly.text.includes('Rates per 1M tokens'))
-    check('session date-only never renders dashed rates', !panelDateOnly.text.includes('in —'))
+    check('session date-only never renders rates block', !panelDateOnly.text.includes('Prices per 1 million tokens'))
+    check('session date-only never renders dashed rates', !panelDateOnly.text.includes('Input —'))
     check('session date-only renders with no error', !panelDateOnly.err)
 
     const panelPollErrEmpty = render(SessionPanel, {
@@ -898,15 +898,15 @@ async function testSessionUsage() {
       await settle()
       const outFailB = render(chip.render)
       hookCounts.add(outFailB.hooks)
-      check('provider pricing: failed lookup shows error instead of reusing another provider rate',
-        outFailB.text.includes('beta lookup failed') && outFailB.text.includes('usage'), outFailB.text)
+      check('provider pricing: failed lookup shows plain error instead of reusing another provider rate',
+        outFailB.text.includes('Prices could not load.') && outFailB.text.includes('—'), outFailB.text)
 
       // Switching back to alpha still shows alpha's cached card cleanly without beta's error
       sdk.host.state.focusedSessionId.set('s-alpha')
       const outBackA = render(chip.render)
       hookCounts.add(outBackA.hooks)
       check('provider pricing: another key failure preserves cached rate and clears unrelated error',
-        outBackA.text.includes('$2.00') && !outBackA.text.includes('beta lookup failed'))
+        outBackA.text.includes('$2.00') && !outBackA.text.includes('Prices could not load.'))
 
       // Aged (>6h) rate cache refreshes to new card
       priceMode = 'aged-alpha'
@@ -927,7 +927,7 @@ async function testSessionUsage() {
       const outRecovered = render(chip.render)
       hookCounts.add(outRecovered.hooks)
       check('session: next successful lookup clears error and restores estimate',
-        outRecovered.text.includes('$5.00') && !outRecovered.text.includes('beta lookup failed'), outRecovered.text)
+        outRecovered.text.includes('$5.00') && !outRecovered.text.includes('Prices could not load.'), outRecovered.text)
 
       // F7: RPC failure surfaces visible poll error while keeping chip mounted
       failRpc = true
@@ -937,7 +937,7 @@ async function testSessionUsage() {
       const outRpcFail = render(chip.render)
       hookCounts.add(outRpcFail.hooks)
       check('session F7: chip stays mounted on poll error', outRpcFail.els.some(e => e.tag === 'button'))
-      check('session F7: popover carries poll error reason', outRpcFail.text.includes('synthetic rpc offline'), outRpcFail.text)
+      check('session F7: popover carries plain poll error message', outRpcFail.text.includes('Session usage could not load.'), outRpcFail.text)
 
       // Toggle off session chip -> hides cleanly, constant hook count
       const pageContrib = c.contributions.find(x => x.id === 'page')
@@ -1110,8 +1110,8 @@ async function testOpencodeUsageFull() {
     check('ModelsTable alternating rows carry inline zebra stripe', tblDefault.els.some(e => e.props?.style?.backgroundColor === 'var(--ui-bg-quaternary)'))
     check('ModelsTable shows plan notes', tblDefault.text.includes('Go plan:') && tblDefault.text.includes('Shared monthly cap.'))
     check('ModelsTable renders viewer-zone released date', tblDefault.text.includes(viewerDateLabel('2026-09-22')))
-    check('ModelsTable ZDR cells render 0d, 30d, No and missing-privacy dash title',
-      tblDefault.text.includes('0d') && tblDefault.text.includes('30d') && tblDefault.text.includes('No') &&
+    check('ModelsTable ZDR cells render None, 30 days, Kept and missing-privacy dash title',
+      tblDefault.text.includes('None') && tblDefault.text.includes('30 days') && tblDefault.text.includes('Kept') &&
       tblDefault.titles.some(t => /not listed in the docs privacy table/i.test(t)))
     check('ModelsTable lists referenced privacy footnote and omits unreferenced note',
       tblDefault.text.includes('Zero data retention guaranteed.') && !tblDefault.text.includes('Should never render.'))
@@ -1120,7 +1120,7 @@ async function testOpencodeUsageFull() {
       !tblDefault.text.includes('2026-09-04') && tblDefault.titles.includes('https://x.com/opencode/status/1'))
     check('ModelsTable unpriced model omitted from grid and named once under table',
       tblDefault.text.includes('Served, no published price: Delta Unpriced') && tblDefault.titles.includes('delta-unpriced'))
-    check('ModelsTable uncapped cells say no cap', tblDefault.text.includes('no cap'))
+    check('ModelsTable uncapped cells say No cap', tblDefault.text.includes('No cap'))
     check('ModelsTable renders 2 sort controls without swap button when on Default',
       primOf(tblDefault, 'SegmentedControl').length === 2 && !primOf(tblDefault, 'Button').some(b => /cost, then released|released, then cost/.test(String(b.props.children))))
 
@@ -1206,26 +1206,25 @@ async function testOpencodeUsageFull() {
     pageHooks.add(refoldedPage.hooks)
     check('multi-key: re-folding restores summary', refoldedPage.text.includes('100/80/50%'))
 
-    // Open external links: Console, Go docs, promo, announcement
-    primOf(pageOut, 'Button').find(b => b.props.children === 'Console').props.onClick()
-    primOf(pageOut, 'Button').find(b => b.props.children === 'Go docs').props.onClick()
+    // Open external links: OpenCode console, OpenCode Go docs, promo, announcement
+    primOf(pageOut, 'Button').find(b => b.props.children === 'OpenCode console').props.onClick()
+    primOf(pageOut, 'Button').find(b => b.props.children === 'OpenCode Go docs').props.onClick()
     pageOut.els.find(e => e.props?.title === 'https://x.com/opencode/status/1').props.onClick()
-    check('opencode: Console, Go docs, and announcement open via ctx.os.openExternal',
+    check('opencode: console, docs, and announcement open via ctx.os.openExternal',
       cap.opened.includes('https://opencode.ai/workspace') &&
       cap.opened.includes('https://opencode.ai/v2/docs/console/go') &&
       cap.opened.includes('https://x.com/opencode/status/1'))
 
-    // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo)
+    // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo name)
     check('update-nudge: page shows exact Install from Git and Force reinstall labels',
-      pageOut.text.includes('Update available: gateway has v2.1.0') &&
-      pageOut.text.includes('Install from Git') &&
-      pageOut.text.includes('Force reinstall (replace if already installed)'),
+      pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.0.') &&
+      pageOut.text.includes('In Capabilities, then Plugins, reinstall inktasty/hermes-desktop-plugins with Force reinstall (replace if already installed).'),
       pageOut.text)
     primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins').props.onClick()
     check('update-nudge: Open Plugins navigates to /capabilities?tab=plugins', sdk.navigations.includes('/capabilities?tab=plugins'))
-    primOf(pageOut, 'Button').find(b => b.props.children === 'Copy repo').props.onClick()
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Copy repo name').props.onClick()
     await settle()
-    check('update-nudge: Copy repo copies slug', cap.copied.includes('inktasty/hermes-desktop-plugins'))
+    check('update-nudge: Copy repo name copies slug', cap.copied.includes('inktasty/hermes-desktop-plugins'))
 
     // Settings panel interactions (chipSource, chipLabel, showRawNames, persistence)
     const chipOut = render(chipContrib.render)
@@ -1233,7 +1232,7 @@ async function testOpencodeUsageFull() {
     check('multi-key: chip follows active key (2/2) 12/47/6% and includes Update available in tip',
       chipOut.text.includes('(2/2)') && chipOut.text.includes('12/47/6%') &&
       !chipOut.text.includes('pool-backup') &&
-      (primOf(chipOut, 'Tip')[0]?.props.label || '').includes('Update available (v2.1.0)'))
+      (primOf(chipOut, 'Tip')[0]?.props.label || '').includes('Update available: v2.1.0'))
 
     const chipSrcControl = primOf(pageOut, 'SegmentedControl').find(s => (s.props.options || []).some(o => o.id === 'combined'))
     check('settings: chipSource offers Key in use, Combined, Key 1, Key 2',
@@ -1257,8 +1256,7 @@ async function testOpencodeUsageFull() {
     await settle()
     const olderPage = render(pageContrib.render)
     pageHooks.add(olderPage.hooks)
-    check('update-nudge: gateway-older shows CLI update command',
-      olderPage.text.includes('Gateway half is older') && olderPage.text.includes('hermes plugins update usage-kit'))
+    check('update-nudge: gateway-older shows CLI update command',      olderPage.text.includes('Hermes has an older Usage Kit') && olderPage.text.includes('hermes plugins update usage-kit'))
 
     // No Go key -> chip auto-hides, page explains why
     metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: false, opencode_go_key_count: 0 } }
@@ -1267,10 +1265,12 @@ async function testOpencodeUsageFull() {
     const noKeyChip = render(chipContrib.render)
     chipHooks.add(noKeyChip.hooks)
     const noKeyPage = render(pageContrib.render)
-    pageHooks.add(noKeyPage.hooks)
     check('opencode: no Go key hides status chip', noKeyChip.prims.length === 0 && noKeyChip.text === '')
     check('opencode: no Go key explains reason on plugin page',
-      noKeyPage.text.includes('status-bar chip is hidden') && noKeyPage.text.includes('OPENCODE_GO_API_KEY'))
+      noKeyPage.text.includes('No OpenCode Go key found. Add your key to Hermes to see usage here and in the status bar.') &&
+      !noKeyPage.text.includes('OPENCODE_GO_API_KEY'))
+    check('opencode: no Go key hides usage blocks and models below the notice',
+      !noKeyPage.text.includes('of the quota spent') && !noKeyPage.text.includes('Models on Go'))
 
     // One-key layout: no per-key header, plain window grid renders
     metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true, opencode_go_key_count: 1 } }
@@ -1287,10 +1287,11 @@ async function testOpencodeUsageFull() {
     refreshCmd.data.run()
     await settle()
     const errPage = render(pageContrib.render)
-    check('opencode: models failure shows error line and keeps last table',
-      errPage.text.includes('upstream models timeout') && errPage.text.includes('Alpha 1'))
-    check('opencode: REST failure preserves code and data.reason in error banner',
-      errPage.text.includes('code 503') && errPage.text.includes('reason upstream_down'), errPage.text)
+    check('opencode: models failure shows plain error and keeps last table',
+      errPage.text.includes('The model list could not load.') && errPage.text.includes('Alpha 1'))
+    check('opencode: REST failure shows one plain sentence without technical detail',
+      errPage.text.includes('Could not load OpenCode Go usage.') &&
+      !errPage.text.includes('code 503') && !errPage.text.includes('upstream_down'), errPage.text)
 
     // Multi-key page hooks (10 page + 2 KeyBlock = 12) and single-key page hooks (10) are each constant
     check('opencode: multi-key page hook count constant across all transitions', pageHooks.size === 1, [...pageHooks].join(','))

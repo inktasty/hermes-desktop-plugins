@@ -168,23 +168,23 @@ function SessionRow({ label, value, strong, title }) {
 
 function RateBlock({ card, peak }) {
   const cells = [
-    ['in', card.input],
-    ['out', card.output],
-    ['cache', card.cacheRead]
+    ['Input', card.input],
+    ['Output', card.output],
+    ['Cache read', card.cacheRead]
   ]
   return jsxs('div', {
     className: 'space-y-1 pt-0.5',
     children: [
       jsx('div', {
-        className: 'text-[10px] text-(--ui-text-quaternary)',
-        children: peak ? 'Peak rates per 1M tokens (2\u00d7)' : 'Rates per 1M tokens'
+        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+        children: peak ? 'Peak prices per 1 million tokens (2x)' : 'Prices per 1 million tokens'
       }),
       jsx('div', {
         className: 'flex items-baseline justify-between gap-2 text-[0.6875rem] tabular-nums',
         children: cells.map(cell => jsxs('span', {
           className: 'flex items-baseline gap-1',
           children: [
-            jsx('span', { className: 'text-(--ui-text-quaternary)', children: cell[0] }),
+            jsx('span', { className: 'text-(--ui-text-tertiary)', children: cell[0] }),
             jsx('span', { className: 'text-foreground', children: fmtRateAmount(cell[1]) })
           ]
         }, cell[0]))
@@ -194,7 +194,7 @@ function RateBlock({ card, peak }) {
 }
 
 function costNote(key, text) {
-  return jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-text-quaternary)', children: text }, key)
+  return jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-(--ui-text-tertiary)', children: text }, key)
 }
 
 export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) {
@@ -210,7 +210,7 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
         jsx('span', { className: 'font-semibold text-foreground', children: 'This session' }),
         u && u.model
           ? jsx('span', {
-              className: 'truncate text-[10px] text-(--ui-text-tertiary)',
+              className: 'truncate text-[0.6875rem] text-(--ui-text-tertiary)',
               style: { maxWidth: '150px' },
               title: u.model,
               children: u.model
@@ -229,17 +229,17 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
   if (tot == null && !(u && u.calls) && !Number.isFinite(u && u.context_percent)) {
     if (pollError) {
       kids.push(jsx('div', {
-        className: 'pt-0.5 text-[10px] text-(--ui-red)',
-        children: 'Session stats unavailable: ' + pollError
+        className: 'pt-0.5 text-[0.6875rem] text-destructive',
+        children: pollError
       }, 'pollerr'))
     } else {
       kids.push(jsx('div', {
-        className: 'text-[11px] text-(--ui-text-tertiary)',
+        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
         children: 'No turns yet in this session'
       }, 'empty'))
     }
     if (error) {
-      kids.push(jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-red)', children: error }, 'rateerr'))
+      kids.push(jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-destructive', children: error }, 'rateerr'))
     }
     if (card) {
       kids.push(jsx(RateBlock, { card, peak }, 'rates'))
@@ -258,8 +258,9 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
   if (u && u.calls != null) kids.push(jsx(SessionRow, { label: 'API calls', value: String(u.calls) }, 'calls'))
   kids.push(
     jsx(SessionRow, {
-      label: billed ? 'Session cost' : 'Session cost (est.)',
-      value: billed ? fmtCents(u.dev_credits_spent_micros) : est ? fmtSessionUsd(est.usd) : '—'
+      label: billed ? 'Billed cost' : 'Estimated cost',
+      value: billed ? fmtCents(u.dev_credits_spent_micros) : est ? fmtSessionUsd(est.usd) : '—',
+      strong: true
     }, 'cost')
   )
   if (card) {
@@ -271,21 +272,21 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
 
   if (pollError) {
     kids.push(jsx('div', {
-      className: 'pt-0.5 text-[10px] text-(--ui-red)',
-      children: 'Session stats poll failed: ' + pollError
+      className: 'pt-0.5 text-[0.6875rem] text-destructive',
+      children: pollError
     }, 'pollerr'))
   }
   if (error) {
-    kids.push(jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-red)', children: error }, 'rateerr'))
+    kids.push(jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-destructive', children: error }, 'rateerr'))
   }
   if (billed) {
     kids.push(costNote('key-billed', 'Billed spend reported by the provider'))
   } else if (est) {
-    const tier = est.tierApplies ? (est.peak ? ' · peak rates (2×)' : ' · off-peak rates') : ''
-    const cache = est.priced ? '' : ' · no cache-read rate, cached tokens priced as input'
-    kids.push(costNote('est', 'Estimated at ' + est.provider + ' / ' + est.model + ' rates' + tier + cache))
+    const tier = est.tierApplies ? (est.peak ? ' · 2x rate' : ' · normal rate') : ''
+    const cache = est.priced ? '' : ' · cached tokens at the input price'
+    kids.push(costNote('est', 'Estimate using ' + est.provider + ' prices for ' + est.model + tier + cache))
   } else {
-    kids.push(costNote('nocost', 'No spend reported and no rates cached for this model'))
+    kids.push(costNote('nocost', 'No cost yet. Prices for this model are not loaded.'))
   }
   if (updateNotice) {
     kids.push(costNote('upd', updateNotice))
@@ -338,7 +339,8 @@ function registerSessionUsage(ctx) {
         }
         ratesData.set({ ...ratesData.get(), [key]: { rates: parsed, error: null, at: Date.now() } })
       } catch (e) {
-        ratesData.set({ ...ratesData.get(), [key]: { rates: null, error: errorText(e) } })
+        console.error('[usage-kit] price request failed: ' + errorText(e))
+        ratesData.set({ ...ratesData.get(), [key]: { rates: null, error: 'Prices could not load.' } })
       } finally {
         pendingRates.delete(key)
       }
@@ -396,7 +398,8 @@ function registerSessionUsage(ctx) {
       }
     } catch (e) {
       if (generation !== usageGeneration) return
-      pollErrors.set({ ...pollErrors.get(), [sid]: errorText(e) })
+      console.error('[usage-kit] session usage request failed: ' + errorText(e))
+      pollErrors.set({ ...pollErrors.get(), [sid]: 'Session usage could not load.' })
     }
   }
 
@@ -442,10 +445,10 @@ function registerSessionUsage(ctx) {
     if (!settings.enableSession) return null
 
     const cost = billed || (est ? fmtSessionUsd(est.usd) : null)
-    const display = cost || 'usage'
+    const display = billed || (est ? '~' + fmtSessionUsd(est.usd) : '—')
     const vState = versionStatus(VERSION, meta && meta.version)
     const updateNotice = vState === 'gateway-newer'
-      ? 'Usage Kit v' + meta.version + ' available — open Usage Kit page to update'
+      ? 'Usage Kit v' + meta.version + ' is available. Open Usage Kit to update.'
       : null
 
     return jsxs(Popover, {
@@ -456,13 +459,12 @@ function registerSessionUsage(ctx) {
           asChild: true,
           children: jsxs('button', {
             className: cn(
-              'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] font-mono transition-colors',
+              'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums transition-colors',
               cost
                 ? 'text-(--ui-text-secondary) hover:bg-(--chrome-action-hover) hover:text-foreground'
                 : 'text-(--ui-text-tertiary)'
             ),
             type: 'button',
-            title: updateNotice || undefined,
             onMouseEnter: () => setOpen(true),
             onMouseLeave: () => setOpen(false),
             onFocus: () => setOpen(true),

@@ -10,6 +10,7 @@ import {
   Button,
   cn,
   Codicon,
+  EmptyState,
   haptic,
   host,
   PALETTE_AREA,
@@ -305,12 +306,7 @@ function trimMoney(text) {
 }
 
 function errorText(e) {
-  const msg = e && e.message ? String(e.message) : String(e)
-  const bits = []
-  if (e && typeof e.status === 'number') bits.push('HTTP ' + e.status)
-  if (e && typeof e.code === 'number') bits.push('code ' + e.code)
-  if (e && e.data && e.data.reason) bits.push('reason ' + String(e.data.reason))
-  return bits.length ? msg + ' (' + bits.join('; ') + ')' : msg
+  return e && e.message ? String(e.message) : String(e)
 }
 
 // ---- shared REST & plugin context ------------------------------------------
@@ -337,11 +333,11 @@ async function copyText(text) {
 async function restGet(ctx, path, opts) {
   const target = ctx || pluginCtx
   if (!target || typeof target.rest !== 'function') {
-    throw new Error('plugin REST bridge unavailable (requires Hermes v1.0.4+)')
+    throw new Error('Usage Kit needs Hermes 1.0.4 or newer.')
   }
   const resp = await target.rest(path, opts)
   if (!resp || typeof resp !== 'object') {
-    throw new Error('backend returned an empty response for ' + path)
+    throw new Error('Hermes did not answer. Try again.')
   }
   return resp
 }
@@ -379,14 +375,16 @@ async function fetchMeta(ctx) {
   try {
     const data = await restGet(ctx, '/meta', { timeoutMs: 20000 })
     if (data.ok === false) {
-      $metaError.set(String(data.error || 'meta check failed'))
+      console.error('[usage-kit] meta check failed: ' + String(data.error || 'no data'))
+      $metaError.set('Could not check the Usage Kit version on Hermes.')
       return null
     }
     $meta.set(data)
     $metaError.set(null)
     return data
   } catch (e) {
-    $metaError.set(errorText(e))
+    console.error('[usage-kit] meta check failed: ' + errorText(e))
+    $metaError.set('Could not check the Usage Kit version on Hermes.')
     return null
   }
 }
@@ -891,23 +889,23 @@ function SessionRow({ label, value, strong, title }) {
 
 function RateBlock({ card, peak }) {
   const cells = [
-    ['in', card.input],
-    ['out', card.output],
-    ['cache', card.cacheRead]
+    ['Input', card.input],
+    ['Output', card.output],
+    ['Cache read', card.cacheRead]
   ]
   return jsxs('div', {
     className: 'space-y-1 pt-0.5',
     children: [
       jsx('div', {
-        className: 'text-[10px] text-(--ui-text-quaternary)',
-        children: peak ? 'Peak rates per 1M tokens (2\u00d7)' : 'Rates per 1M tokens'
+        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+        children: peak ? 'Peak prices per 1 million tokens (2x)' : 'Prices per 1 million tokens'
       }),
       jsx('div', {
         className: 'flex items-baseline justify-between gap-2 text-[0.6875rem] tabular-nums',
         children: cells.map(cell => jsxs('span', {
           className: 'flex items-baseline gap-1',
           children: [
-            jsx('span', { className: 'text-(--ui-text-quaternary)', children: cell[0] }),
+            jsx('span', { className: 'text-(--ui-text-tertiary)', children: cell[0] }),
             jsx('span', { className: 'text-foreground', children: fmtRateAmount(cell[1]) })
           ]
         }, cell[0]))
@@ -917,7 +915,7 @@ function RateBlock({ card, peak }) {
 }
 
 function costNote(key, text) {
-  return jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-text-quaternary)', children: text }, key)
+  return jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-(--ui-text-tertiary)', children: text }, key)
 }
 
 export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) {
@@ -933,7 +931,7 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
         jsx('span', { className: 'font-semibold text-foreground', children: 'This session' }),
         u && u.model
           ? jsx('span', {
-              className: 'truncate text-[10px] text-(--ui-text-tertiary)',
+              className: 'truncate text-[0.6875rem] text-(--ui-text-tertiary)',
               style: { maxWidth: '150px' },
               title: u.model,
               children: u.model
@@ -952,17 +950,17 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
   if (tot == null && !(u && u.calls) && !Number.isFinite(u && u.context_percent)) {
     if (pollError) {
       kids.push(jsx('div', {
-        className: 'pt-0.5 text-[10px] text-(--ui-red)',
-        children: 'Session stats unavailable: ' + pollError
+        className: 'pt-0.5 text-[0.6875rem] text-destructive',
+        children: pollError
       }, 'pollerr'))
     } else {
       kids.push(jsx('div', {
-        className: 'text-[11px] text-(--ui-text-tertiary)',
+        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
         children: 'No turns yet in this session'
       }, 'empty'))
     }
     if (error) {
-      kids.push(jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-red)', children: error }, 'rateerr'))
+      kids.push(jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-destructive', children: error }, 'rateerr'))
     }
     if (card) {
       kids.push(jsx(RateBlock, { card, peak }, 'rates'))
@@ -981,8 +979,9 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
   if (u && u.calls != null) kids.push(jsx(SessionRow, { label: 'API calls', value: String(u.calls) }, 'calls'))
   kids.push(
     jsx(SessionRow, {
-      label: billed ? 'Session cost' : 'Session cost (est.)',
-      value: billed ? fmtCents(u.dev_credits_spent_micros) : est ? fmtSessionUsd(est.usd) : '—'
+      label: billed ? 'Billed cost' : 'Estimated cost',
+      value: billed ? fmtCents(u.dev_credits_spent_micros) : est ? fmtSessionUsd(est.usd) : '—',
+      strong: true
     }, 'cost')
   )
   if (card) {
@@ -994,21 +993,21 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
 
   if (pollError) {
     kids.push(jsx('div', {
-      className: 'pt-0.5 text-[10px] text-(--ui-red)',
-      children: 'Session stats poll failed: ' + pollError
+      className: 'pt-0.5 text-[0.6875rem] text-destructive',
+      children: pollError
     }, 'pollerr'))
   }
   if (error) {
-    kids.push(jsx('div', { className: 'pt-0.5 text-[10px] text-(--ui-red)', children: error }, 'rateerr'))
+    kids.push(jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-destructive', children: error }, 'rateerr'))
   }
   if (billed) {
     kids.push(costNote('key-billed', 'Billed spend reported by the provider'))
   } else if (est) {
-    const tier = est.tierApplies ? (est.peak ? ' · peak rates (2×)' : ' · off-peak rates') : ''
-    const cache = est.priced ? '' : ' · no cache-read rate, cached tokens priced as input'
-    kids.push(costNote('est', 'Estimated at ' + est.provider + ' / ' + est.model + ' rates' + tier + cache))
+    const tier = est.tierApplies ? (est.peak ? ' · 2x rate' : ' · normal rate') : ''
+    const cache = est.priced ? '' : ' · cached tokens at the input price'
+    kids.push(costNote('est', 'Estimate using ' + est.provider + ' prices for ' + est.model + tier + cache))
   } else {
-    kids.push(costNote('nocost', 'No spend reported and no rates cached for this model'))
+    kids.push(costNote('nocost', 'No cost yet. Prices for this model are not loaded.'))
   }
   if (updateNotice) {
     kids.push(costNote('upd', updateNotice))
@@ -1061,7 +1060,8 @@ function registerSessionUsage(ctx) {
         }
         ratesData.set({ ...ratesData.get(), [key]: { rates: parsed, error: null, at: Date.now() } })
       } catch (e) {
-        ratesData.set({ ...ratesData.get(), [key]: { rates: null, error: errorText(e) } })
+        console.error('[usage-kit] price request failed: ' + errorText(e))
+        ratesData.set({ ...ratesData.get(), [key]: { rates: null, error: 'Prices could not load.' } })
       } finally {
         pendingRates.delete(key)
       }
@@ -1119,7 +1119,8 @@ function registerSessionUsage(ctx) {
       }
     } catch (e) {
       if (generation !== usageGeneration) return
-      pollErrors.set({ ...pollErrors.get(), [sid]: errorText(e) })
+      console.error('[usage-kit] session usage request failed: ' + errorText(e))
+      pollErrors.set({ ...pollErrors.get(), [sid]: 'Session usage could not load.' })
     }
   }
 
@@ -1165,10 +1166,10 @@ function registerSessionUsage(ctx) {
     if (!settings.enableSession) return null
 
     const cost = billed || (est ? fmtSessionUsd(est.usd) : null)
-    const display = cost || 'usage'
+    const display = billed || (est ? '~' + fmtSessionUsd(est.usd) : '—')
     const vState = versionStatus(VERSION, meta && meta.version)
     const updateNotice = vState === 'gateway-newer'
-      ? 'Usage Kit v' + meta.version + ' available — open Usage Kit page to update'
+      ? 'Usage Kit v' + meta.version + ' is available. Open Usage Kit to update.'
       : null
 
     return jsxs(Popover, {
@@ -1179,13 +1180,12 @@ function registerSessionUsage(ctx) {
           asChild: true,
           children: jsxs('button', {
             className: cn(
-              'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] font-mono transition-colors',
+              'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums transition-colors',
               cost
                 ? 'text-(--ui-text-secondary) hover:bg-(--chrome-action-hover) hover:text-foreground'
                 : 'text-(--ui-text-tertiary)'
             ),
             type: 'button',
-            title: updateNotice || undefined,
             onMouseEnter: () => setOpen(true),
             onMouseLeave: () => setOpen(false),
             onFocus: () => setOpen(true),
@@ -1229,11 +1229,20 @@ const OC_TICK_MS = 1000
 const CONSOLE_URL = 'https://opencode.ai/workspace'
 const WINDOW_ORDER = ['rolling', 'weekly', 'monthly']
 
-const FAILURE_HINT = ' — confirm the Usage Kit plugin is enabled on the gateway and check OPENCODE_GO_API_KEY in the gateway .env or credential pool.'
 const DASH = '—'
 const NOT_PUBLISHED = 'not published for this model'
 const NO_REGISTRY_DATE = 'not in the model registry, so it has no published release date'
-const ZDR_TEXT = { '30 days': '30d', 'Not ZDR': 'No' }
+const ZDR_TEXT = { '30 days': '30 days', 'Not ZDR': 'Kept' }
+
+function ErrorBanner({ children }) {
+  return jsxs('div', {
+    className: 'flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive',
+    children: [
+      jsx(Codicon, { name: 'error', className: 'mt-0.5 shrink-0' }),
+      jsx('span', { className: 'min-w-0 whitespace-pre-wrap break-words', children })
+    ]
+  })
+}
 
 export function pageStale(updatedAt, now) {
   return updatedAt == null || now - updatedAt > PAGE_STALE_MS
@@ -1312,7 +1321,7 @@ export function chipSelection(keys, settings) {
 }
 
 function fmtCountdown(ms) {
-  if (!Number.isFinite(ms)) return '--'
+  if (!Number.isFinite(ms)) return '—'
   const total = Math.max(0, Math.floor(ms / 1000))
   const d = Math.floor(total / 86400)
   const h = Math.floor((total % 86400) / 3600)
@@ -1326,7 +1335,7 @@ function fmtCountdown(ms) {
 
 function fmtResetLocal(iso, nowMs) {
   const t = parseMs(iso)
-  if (t == null) return 'unknown'
+  if (t == null) return '—'
   const soon = Math.abs(t - nowMs) < 6 * 86400000
   return new Intl.DateTimeFormat(undefined, soon
     ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
@@ -1336,7 +1345,7 @@ function fmtResetLocal(iso, nowMs) {
 
 function fmtStamp(iso) {
   const t = parseMs(iso)
-  if (t == null) return 'unknown'
+  if (t == null) return '—'
   return new Intl.DateTimeFormat(undefined, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
   }).format(new Date(t))
@@ -1344,19 +1353,19 @@ function fmtStamp(iso) {
 
 function fmtUtcStamp(iso) {
   const t = parseMs(iso)
-  if (t == null) return 'unknown'
+  if (t == null) return '—'
   return new Intl.DateTimeFormat(undefined, {
     timeZone: 'UTC', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
   }).format(new Date(t)) + ' UTC'
 }
 
 function fmtWindowLength(seconds) {
-  if (!seconds) return 'unknown'
+  if (!seconds) return '—'
   if (seconds % 86400 === 0) return Math.round(seconds / 86400) + ' days'
   return Math.round(seconds / 3600) + ' hours'
 }
 
-const pctText = value => (value == null ? '--' : (Math.round(value * 10) / 10) + '%')
+const pctText = value => (value == null ? '—' : (Math.round(value * 10) / 10) + '%')
 
 function toneOf(used) {
   if (used == null) return 'muted'
@@ -1493,7 +1502,7 @@ function WindowColumn({ win, now }) {
           jsx('span', {
             className: cn('leading-none font-semibold tabular-nums', tone === 'bad' ? 'text-(--ui-red)' : 'text-foreground'),
             style: { fontSize: '1.75rem', lineHeight: 1 },
-            children: used == null ? '--' : String(used)
+            children: used == null ? '—' : String(used)
           }),
           jsx('span', { className: 'text-sm font-medium text-(--ui-text-secondary)', children: '%' }),
           jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-quaternary)', children: 'of the quota spent' })
@@ -1524,7 +1533,7 @@ function WindowColumn({ win, now }) {
       jsxs('div', {
         className: 'flex flex-col gap-1 text-[0.6875rem]',
         children: [
-          jsx(Field, { label: 'This window resets in', value: resetsMs == null ? '--' : fmtCountdown(resetsMs - now), strong: true }),
+          jsx(Field, { label: 'This window resets in', value: resetsMs == null ? '—' : fmtCountdown(resetsMs - now), strong: true }),
           jsx(Field, { label: 'Reset happens', value: fmtResetLocal(win.resets_at, now) })
         ]
       }),
@@ -1562,11 +1571,11 @@ function WindowColumn({ win, now }) {
             children: [
               jsx(Field, { label: 'Quota left', value: pctText(win.remaining_percent) }),
               jsx(Field, { label: 'Window length', value: fmtWindowLength(win.window_seconds) }),
-              jsx(Field, { label: 'Window opened', value: win.window_start ? fmtStamp(win.window_start) : 'unknown' }),
+              jsx(Field, { label: 'Window opened', value: win.window_start ? fmtStamp(win.window_start) : '—' }),
               win.elapsed_percent == null
                 ? null
                 : jsx(Field, { label: 'Window time gone by', value: pctText(win.elapsed_percent) }),
-              jsx(Field, { label: 'Reported status', value: win.status || 'unknown', strong: win.status !== 'ok' }),
+              jsx(Field, { label: 'Reported status', value: win.status || '—', strong: win.status !== 'ok' }),
               jsx(Field, { label: 'Reset instant', value: fmtUtcStamp(win.resets_at) })
             ]
           })
@@ -1685,8 +1694,8 @@ export function ModelsTable({ models, error, initialControls }) {
           children: jsx('span', { className: 'font-medium text-foreground', children: 'Models on Go' })
         }),
         jsx('div', {
-          className: cn('text-[0.6875rem]', error ? 'text-(--ui-red)' : 'text-(--ui-text-quaternary)'),
-          children: error ? 'Model list unavailable: ' + error : 'Reading the model list...'
+          className: cn('text-[0.6875rem]', 'text-(--ui-text-tertiary)'),
+          children: error ? 'Could not load the model list.' : 'Loading…'
         })
       ]
     })
@@ -1815,7 +1824,7 @@ export function ModelsTable({ models, error, initialControls }) {
 
   function capCell(m) {
     if (m.monthly_usd == null) {
-      return { right: true, children: jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'no cap' }) }
+      return { right: true, children: jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'No cap' }) }
     }
     if (m.cap_source === 'announcement') {
       const source = (m.announcement && m.announcement.source) || ''
@@ -1831,14 +1840,14 @@ export function ModelsTable({ models, error, initialControls }) {
   function zdrCell(m) {
     const privacy = m.privacy
     if (!privacy) {
-      return { right: true, title: 'not listed in the docs privacy table', children: DASH }
+      return { right: true, title: 'Not listed in the docs privacy table', children: DASH }
     }
     const index = privacy.note_key ? noteIndex.get(privacy.note_key) : null
     const note = index ? notesByKey.get(privacy.note_key) : null
-    const text = privacy.zdr ? '0d' : (ZDR_TEXT[privacy.retention] || privacy.retention)
+    const text = privacy.zdr ? 'None' : (ZDR_TEXT[privacy.retention] || privacy.retention || DASH)
     const props = { right: true, children: note ? [text, superMark(String(index))] : text }
     if (note) props.title = note.text
-    else if (privacy.zdr) props.title = 'zero data retention'
+    else if (privacy.zdr) props.title = 'Zero data retention'
     return props
   }
 
@@ -1897,7 +1906,7 @@ export function ModelsTable({ models, error, initialControls }) {
             variant: 'outline',
             size: 'xs',
             onClick: () => openExternal(payload.docs_url),
-            children: 'Go docs'
+            children: 'OpenCode Go docs'
           })
         ]
       }),
@@ -2091,7 +2100,7 @@ function KeyBlock({ k, now, settings, position }) {
   const foldable = Boolean(k.benched)
   const open = !foldable || unfolded[id] === true
   const used = wins.length
-    ? wins.map(w => (w.used_percent == null ? '--' : String(Math.round(w.used_percent)))).join('/') + '%'
+    ? wins.map(w => (w.used_percent == null ? '—' : String(Math.round(w.used_percent)))).join('/') + '%'
     : null
 
   const head = [
@@ -2143,8 +2152,8 @@ function KeyBlock({ k, now, settings, position }) {
       open
         ? (failed
             ? jsx('div', {
-                className: 'text-[0.6875rem] text-(--ui-red)',
-                children: k.error || 'no usage data for this key'
+                className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+                children: 'No usage data for this key.'
               })
             : jsx('div', {
                 className: 'grid gap-6 sm:grid-cols-3',
@@ -2158,32 +2167,33 @@ function KeyBlock({ k, now, settings, position }) {
 function UpdateBanner({ meta }) {
   const [copied, setCopied] = useState(false)
   const state = versionStatus(VERSION, meta && meta.version)
+  useEffect(() => {
+    if (!copied) return undefined
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
   if (state !== 'gateway-newer' && state !== 'gateway-older') return null
 
   if (state === 'gateway-older') {
     return jsxs('div', {
-      className: 'flex flex-wrap items-center gap-2 text-[0.75rem] text-(--ui-text-secondary)',
-      style: {
-        border: '1px solid var(--ui-stroke-tertiary)',
-        borderRadius: '0.375rem',
-        padding: '0.5rem 0.75rem'
-      },
+      className: 'flex flex-wrap items-center gap-2 rounded-lg border border-(--ui-stroke-tertiary) px-3 py-2 text-[0.75rem] text-(--ui-text-secondary)',
       children: [
         jsx(StatusDot, { tone: 'warn' }),
-        jsx('span', {
-          children: 'Gateway half is older (v' + meta.version + ' vs desktop v' + VERSION + ') — run hermes plugins update usage-kit.'
+        jsxs('span', {
+          children: [
+            'Hermes has an older Usage Kit (v' + meta.version + '). Run: ',
+            jsx('code', {
+              className: 'font-mono text-[0.6875rem]',
+              children: 'hermes plugins update usage-kit'
+            })
+          ]
         })
       ]
     })
   }
 
   return jsxs('div', {
-    className: 'flex flex-wrap items-center justify-between gap-2 text-[0.75rem]',
-    style: {
-      border: '1px solid var(--ui-stroke-tertiary)',
-      borderRadius: '0.375rem',
-      padding: '0.5rem 0.75rem'
-    },
+    className: 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--ui-stroke-tertiary) px-3 py-2 text-[0.75rem]',
     children: [
       jsxs('div', {
         className: 'flex flex-wrap items-center gap-2',
@@ -2191,11 +2201,11 @@ function UpdateBanner({ meta }) {
           jsx(StatusDot, { tone: 'warn' }),
           jsx('span', {
             className: 'text-foreground',
-            children: 'Update available: gateway has v' + meta.version + ' (desktop has v' + VERSION + ').'
+            children: 'Usage Kit v' + meta.version + ' is available. This computer has v' + VERSION + '.'
           }),
           jsx('span', {
-            className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
-            children: 'Capabilities → Plugins → Install from Git → ' + REPO + ' → Force reinstall (replace if already installed)'
+            className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+            children: 'In Capabilities, then Plugins, reinstall ' + REPO + ' with Force reinstall (replace if already installed).'
           })
         ]
       }),
@@ -2210,7 +2220,7 @@ function UpdateBanner({ meta }) {
                 if (ok) setCopied(true)
               })
             },
-            children: copied ? 'Copied' : 'Copy repo'
+            children: copied ? 'Copied' : 'Copy repo name'
           }),
           jsx(Button, {
             variant: 'secondary',
@@ -2417,10 +2427,15 @@ function UsagePage() {
     ? [
         soonest ? 'Next reset in ' + fmtCountdown(soonest.at - now) + ' (' + soonest.win.label + ')' : null,
         flagged
-          ? 'Ahead of pace: ' + flagged.label + ' projects ' + flagged.projected_percent + '% by reset (est.)'
-          : 'All windows inside their pace'
+          ? flagged.label + ' is ahead of pace: about ' + Math.round(flagged.projected_percent) + '% used by reset (estimate)'
+          : 'Every limit is on pace.'
       ].filter(Boolean).join(' · ')
     : null
+  const reload = () => {
+    void fetchMeta(pluginCtx)
+    void refresh()
+    void refreshModels(true)
+  }
 
   return jsxs('div', {
     className: 'flex h-full min-h-0 flex-col',
@@ -2430,12 +2445,12 @@ function UsagePage() {
         style: { paddingRight: 'max(1.25rem, calc(var(--window-controls-right, 8.625rem) + 0.5rem))' },
         children: [
           jsx(Codicon, { name: 'pulse', className: 'text-(--ui-text-tertiary)' }),
-          jsx('span', { className: 'text-[0.8125rem] font-medium text-foreground', children: 'Usage Kit · OpenCode Go' }),
+          jsx('span', { className: 'text-[0.8125rem] font-medium text-foreground', children: 'Usage Kit' }),
           jsx(StatusDot, { tone: error && !snap ? 'bad' : noGoKey ? 'muted' : stale ? 'warn' : 'good' }),
           jsx('span', {
-            className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
             children: updatedAt == null
-              ? 'never refreshed'
+              ? 'Never'
               : (error ? 'last good read ' : 'updated ') + fmtCountdown(Date.now() - updatedAt) + ' ago'
           }),
           jsx('div', { className: 'flex-1' }),
@@ -2443,17 +2458,13 @@ function UsagePage() {
             variant: 'outline',
             size: 'xs',
             onClick: () => openExternal(CONSOLE_URL),
-            children: 'Console'
+            children: 'OpenCode console'
           }),
           jsx(Button, {
             variant: 'secondary',
             size: 'xs',
             loading: loading,
-            onClick: () => {
-              void fetchMeta(pluginCtx)
-              void refresh()
-              void refreshModels(true)
-            },
+            onClick: reload,
             children: 'Refresh'
           })
         ]
@@ -2463,78 +2474,69 @@ function UsagePage() {
         children: [
           jsx(UpdateBanner, { meta }),
 
-          metaError
-            ? jsxs('div', {
-                className: 'flex items-center gap-2 text-[0.75rem] text-(--ui-red)',
-                children: [
-                  jsx(StatusDot, { tone: 'bad' }),
-                  jsx('span', { children: 'Backend status check failed: ' + metaError })
-                ]
-              })
-            : null,
+          metaError ? jsx(ErrorBanner, { children: metaError }) : null,
 
           settings.enableOpencode === false
             ? jsx('div', {
                 className: 'text-[0.75rem] text-(--ui-text-tertiary)',
-                children: 'OpenCode Go chip and quota view are turned off in Settings below.'
+                children: 'The OpenCode Go chip and page are off. Turn them on below.'
               })
             : jsxs('div', {
                 className: 'flex flex-col gap-5',
                 children: [
                   noGoKey
                     ? jsxs('div', {
-                        className: 'flex items-center gap-2 text-[0.75rem] text-(--ui-text-secondary)',
-                        style: {
-                          border: '1px solid var(--ui-stroke-tertiary)',
-                          borderRadius: '0.375rem',
-                          padding: '0.5rem 0.75rem'
-                        },
+                        className: 'flex items-center gap-2 rounded-lg border border-(--ui-stroke-tertiary) px-3 py-2 text-[0.75rem] text-(--ui-text-secondary)',
                         children: [
                           jsx(StatusDot, { tone: 'muted' }),
                           jsx('span', {
-                            children: 'OpenCode Go status-bar chip is hidden: no OPENCODE_GO_API_KEY was found on the gateway (.env or credential pool). Add a key and click Refresh to enable quota tracking.'
+                            children: 'No OpenCode Go key found. Add your key to Hermes to see usage here and in the status bar.'
                           })
                         ]
                       })
                     : null,
 
-                  error && !noGoKey
-                    ? jsxs('div', {
-                        className: 'flex items-center gap-2 text-[0.75rem] text-(--ui-red)',
-                        children: [
-                          jsx(StatusDot, { tone: 'bad' }),
-                          jsx('span', { children: error })
-                        ]
-                      })
-                    : null,
+                  !noGoKey && error ? jsx(ErrorBanner, { children: error }) : null,
 
-                  summary
+                  !noGoKey && summary
                     ? jsx('div', { className: 'text-[0.75rem] text-(--ui-text-tertiary)', children: summary })
                     : null,
 
-                  keyList && keyList.length > 1
-                    ? jsx('div', {
-                        className: 'flex flex-col gap-6',
-                        children: keyList.map((k, index) => jsx(KeyBlock, {
-                          k,
-                          now,
-                          settings,
-                          position: index + 1
-                        }, 'k' + (k.ordinal || index)))
-                      })
-                    : windows.length
+                  noGoKey
+                    ? null
+                    : keyList && keyList.length > 1
                       ? jsx('div', {
-                          className: 'grid gap-6 sm:grid-cols-3',
-                          children: windows.map(win => jsx(WindowColumn, { win, now }, win.key))
+                          className: 'flex flex-col gap-6',
+                          children: keyList.map((k, index) => jsx(KeyBlock, {
+                            k,
+                            now,
+                            settings,
+                            position: index + 1
+                          }, 'k' + (k.ordinal || index)))
                         })
-                      : (error || noGoKey)
-                        ? null
-                        : jsx('div', {
-                            className: 'text-[0.8125rem] text-(--ui-text-tertiary)',
-                            children: loading ? 'Reading OpenCode Go usage...' : 'No usage data yet. Hit Refresh.'
-                          }),
+                      : windows.length
+                        ? jsx('div', {
+                            className: 'grid gap-6 sm:grid-cols-3',
+                            children: windows.map(win => jsx(WindowColumn, { win, now }, win.key))
+                          })
+                        : error
+                          ? null
+                          : loading
+                            ? jsx('div', {
+                                className: 'text-[0.8125rem] text-(--ui-text-tertiary)',
+                                children: 'Loading OpenCode Go usage…'
+                              })
+                            : jsx(EmptyState, {
+                                title: 'No usage data yet',
+                                action: jsx(Button, {
+                                  variant: 'secondary',
+                                  size: 'xs',
+                                  onClick: reload,
+                                  children: 'Refresh'
+                                })
+                              }),
 
-                  jsx(ModelsTable, { models, error: modelsError })
+                  noGoKey ? null : jsx(ModelsTable, { models, error: modelsError })
                 ]
               }),
 
@@ -2545,8 +2547,8 @@ function UsagePage() {
             children: [
               jsx(Separator, {}),
               jsx('div', {
-                className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
-                children: 'Usage Kit v' + VERSION + ' · Windows are OpenCode\'s; percentages match the console, rounded whole. Spend and Zen balance need a logged-in Console, not an API key.'
+                className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+                children: 'Usage Kit v' + VERSION + '. Limits come from OpenCode. Percentages are rounded to whole numbers. Spend and Zen balance need you to be logged in to the OpenCode console, not just an API key.'
               })
             ]
           })
@@ -2572,53 +2574,58 @@ function UsageChip() {
   const windows = picked.windows.length ? picked.windows : windowList(snap)
 
   const worst = windows.reduce((acc, w) => Math.max(acc, w.used_percent || 0), 0)
+  const pctOf = w => (w.used_percent == null ? DASH : Math.round(w.used_percent) + '%')
   const text = windows.length
-    ? windows.map(w => (w.used_percent == null ? '--' : Math.round(w.used_percent))).join('/') + '%'
+    ? windows.map(w => (w.used_percent == null ? DASH : Math.round(w.used_percent))).join('/') + '%'
     : loading
-      ? '...'
-      : '--'
+      ? 'Loading…'
+      : DASH
   const marker = settings.chipLabel && picked.marker ? '(' + picked.marker + ')' : null
 
-  let tip = keys && keys.length > 1
-    ? (picked.marker === 'all'
-        ? ['combined pool (mean of the keys): ' + (windows.length
-            ? windows.map(w => (w.used_percent == null ? '--' : Math.round(w.used_percent))).join('/') + '%'
-            : 'no data')]
-        : []
-      ).concat(keys.map((k, i) => {
-        const ks = windowList({ windows: k.windows })
-        const pcts = ks.length
-          ? ks.map(w => (w.used_percent == null ? '--' : Math.round(w.used_percent))).join('/') + '%'
-          : 'no data'
-        const shown = picked.marker && picked.marker !== 'all' && String(picked.marker).split('/')[0] === String(k.ordinal)
-        const standing = k.active ? 'in use' : k.benched ? 'benched' : 'standby'
-        const raw = settings.showRawNames && k.label ? ' [' + k.label + ']' : ''
-        return (shown ? '▶ ' : '') + displayName(k, i + 1) + ' · ' + standing + raw + ' ' + pcts
-      })).join('   |   ') + '   (click for the full page)'
-    : windows.length
-      ? windows.map(w => {
-          const at = parseMs(w.resets_at)
-          return w.label + ' ' + w.used_percent + '% · resets in ' + (at == null ? '--' : fmtCountdown(at - now))
-        }).join('  |  ') + '   (click for the full page)'
-      : error
-        ? 'OpenCode Go usage unavailable: ' + error
-        : 'OpenCode Go usage — click to open'
-
+  const tipLines = []
+  if (keys && keys.length > 1) {
+    if (picked.marker === 'all') {
+      tipLines.push('Combined average of all keys: ' + (windows.length
+        ? windows.map(w => pctOf(w)).join('/')
+        : DASH))
+    }
+    for (const [i, k] of keys.entries()) {
+      const ks = windowList({ windows: k.windows })
+      const used = ks.length ? 'Used: ' + ks.map(w => w.label + ' ' + pctOf(w)).join(', ') : 'No usage data.'
+      const shown = picked.marker && picked.marker !== 'all' && String(picked.marker).split('/')[0] === String(k.ordinal)
+      const standing = k.active ? 'in use' : k.benched ? 'benched' : 'standby'
+      const raw = settings.showRawNames && k.label ? ' [' + k.label + ']' : ''
+      tipLines.push(displayName(k, i + 1) + ': ' + standing + raw + '. ' + used + (shown ? ' (shown on chip)' : ''))
+    }
+  } else if (windows.length) {
+    for (const w of windows) {
+      const at = parseMs(w.resets_at)
+      tipLines.push(w.label + ' ' + pctOf(w) + ', resets in ' + (at == null ? DASH : fmtCountdown(at - now)))
+    }
+  } else {
+    tipLines.push(error ? 'OpenCode Go usage could not load.' : 'OpenCode Go usage')
+  }
   const vState = versionStatus(VERSION, meta && meta.version)
   if (vState === 'gateway-newer') {
-    tip += '   |   Update available (v' + meta.version + ')'
+    tipLines.push('Update available: v' + meta.version)
   } else if (vState === 'gateway-older') {
-    tip += '   |   Gateway half older (v' + meta.version + ')'
+    tipLines.push('Hermes has an older Usage Kit (v' + meta.version + ')')
   }
+  tipLines.push('Click to open Usage Kit.')
+  const tip = tipLines.join('\n')
+  const spoken = windows.length
+    ? 'OpenCode Go usage: ' + windows.map(w => w.label + ' ' + pctOf(w) + ' used').join(', ') + '. Opens the Usage Kit page.'
+    : 'OpenCode Go usage. Opens the Usage Kit page.'
 
   const chip = jsxs('button', {
     className: cn(
       'inline-flex h-full items-center gap-1.5 px-1.5 text-[0.6875rem] tabular-nums transition-colors',
       error && !windows.length
-        ? 'text-(--ui-text-quaternary)'
+        ? 'text-(--ui-text-tertiary)'
         : 'text-(--ui-text-secondary) hover:bg-(--chrome-action-hover) hover:text-foreground'
     ),
     type: 'button',
+    'aria-label': spoken,
     onClick: () => {
       haptic('tap')
       host.navigate(ROUTE)
@@ -2628,9 +2635,9 @@ function UsageChip() {
       settings.deerMode ? jsx(DeerGlyph, {}) : null,
       jsx('span', { children: 'Go' }),
       marker
-        ? jsx('span', { className: 'text-(--ui-text-quaternary)', children: marker })
+        ? jsx('span', { className: 'text-(--ui-text-tertiary)', children: marker })
         : null,
-      jsx('span', { className: 'text-(--ui-text-quaternary)', children: text })
+      jsx('span', { className: 'text-(--ui-text-tertiary)', children: text })
     ]
   })
 
@@ -2670,14 +2677,18 @@ function registerOpencodeUsage(ctx) {
       const snap = await restGet(ctx, '/opencode/usage', { timeoutMs: 30000 })
       if (generation !== usageGeneration) return
       if (snap.ok === false) {
-        $error.set(String(snap.error || 'usage endpoint returned no data'))
+        console.error('[usage-kit] usage request failed: ' + String(snap.error || 'no data'))
+        $error.set('Usage could not load.')
         return
       }
       $snap.set(snap)
       $updatedAt.set(Date.now())
       $error.set(null)
     } catch (e) {
-      if (generation === usageGeneration) $error.set('Gateway call failed: ' + errorText(e) + FAILURE_HINT)
+      if (generation === usageGeneration) {
+        console.error('[usage-kit] usage request failed: ' + errorText(e))
+        $error.set('Could not load OpenCode Go usage.')
+      }
     } finally {
       if (generation === usageGeneration) $loading.set(false)
     }
@@ -2691,7 +2702,8 @@ function registerOpencodeUsage(ctx) {
       const payload = await restGet(ctx, '/opencode/models', { timeoutMs: 45000 })
       if (generation !== modelsGeneration) return
       if (payload.ok === false) {
-        $modelsError.set(String(payload.error || 'models endpoint returned no data'))
+        console.error('[usage-kit] models request failed: ' + String(payload.error || 'no data'))
+        $modelsError.set('The model list could not load.')
         return
       }
       $models.set(payload)
@@ -2701,7 +2713,10 @@ function registerOpencodeUsage(ctx) {
         ctx.storage.set('models_v3', payload)
       }
     } catch (e) {
-      if (generation === modelsGeneration) $modelsError.set('Gateway call failed: ' + errorText(e) + FAILURE_HINT)
+      if (generation === modelsGeneration) {
+        console.error('[usage-kit] models request failed: ' + errorText(e))
+        $modelsError.set('Could not load the model list.')
+      }
     } finally {
       if (generation === modelsGeneration) $modelsLoading.set(false)
     }

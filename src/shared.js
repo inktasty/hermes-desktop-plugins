@@ -111,12 +111,7 @@ function trimMoney(text) {
 }
 
 function errorText(e) {
-  const msg = e && e.message ? String(e.message) : String(e)
-  const bits = []
-  if (e && typeof e.status === 'number') bits.push('HTTP ' + e.status)
-  if (e && typeof e.code === 'number') bits.push('code ' + e.code)
-  if (e && e.data && e.data.reason) bits.push('reason ' + String(e.data.reason))
-  return bits.length ? msg + ' (' + bits.join('; ') + ')' : msg
+  return e && e.message ? String(e.message) : String(e)
 }
 
 // ---- shared REST & plugin context ------------------------------------------
@@ -143,11 +138,11 @@ async function copyText(text) {
 async function restGet(ctx, path, opts) {
   const target = ctx || pluginCtx
   if (!target || typeof target.rest !== 'function') {
-    throw new Error('plugin REST bridge unavailable (requires Hermes v1.0.4+)')
+    throw new Error('Usage Kit needs Hermes 1.0.4 or newer.')
   }
   const resp = await target.rest(path, opts)
   if (!resp || typeof resp !== 'object') {
-    throw new Error('backend returned an empty response for ' + path)
+    throw new Error('Hermes did not answer. Try again.')
   }
   return resp
 }
@@ -185,14 +180,16 @@ async function fetchMeta(ctx) {
   try {
     const data = await restGet(ctx, '/meta', { timeoutMs: 20000 })
     if (data.ok === false) {
-      $metaError.set(String(data.error || 'meta check failed'))
+      console.error('[usage-kit] meta check failed: ' + String(data.error || 'no data'))
+      $metaError.set('Could not check the Usage Kit version on Hermes.')
       return null
     }
     $meta.set(data)
     $metaError.set(null)
     return data
   } catch (e) {
-    $metaError.set(errorText(e))
+    console.error('[usage-kit] meta check failed: ' + errorText(e))
+    $metaError.set('Could not check the Usage Kit version on Hermes.')
     return null
   }
 }
