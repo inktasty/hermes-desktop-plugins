@@ -996,7 +996,7 @@ function UpdateBanner({ meta }) {
           }),
           jsx('span', {
             className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
-            children: 'Capabilities → Plugins → Install via Git → ' + REPO + ' → Force reinstall'
+            children: 'Capabilities → Plugins → Install from Git → ' + REPO + ' → Force reinstall (replace if already installed)'
           })
         ]
       }),

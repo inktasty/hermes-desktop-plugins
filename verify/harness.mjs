@@ -457,14 +457,15 @@ async function testStaticAndLoaderContract() {
   check('loader: codeRanges ignores import-like text inside string', unsupportedImports(fakeWithString).length === 0)
   check('loader: codeRanges rejects real unsupported import', unsupportedImports("import x from 'evil-pkg'").includes('evil-pkg'))
 
-  // Guard: no bare `from ` inside any string literal of desktop/plugin.js
+  // Guard: no import-like syntax (`from '...'` / `import '...'`) inside any string literal
+  const naiveImportRe = /(?:from\s*|import\s*\(\s*|import\s+)(['"])([^'"]+)\1/
   const stringLitRe = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g
   let bareFromHits = 0
   let m
   while ((m = stringLitRe.exec(source)) !== null) {
-    if (/\bfrom\s+/.test(m[2])) bareFromHits += 1
+    if (naiveImportRe.test(m[2])) bareFromHits += 1
   }
-  check('static: zero bare "from " inside string literals', bareFromHits === 0, 'hits=' + bareFromHits)
+  check('static: zero import-like syntax inside string literals', bareFromHits === 0, 'hits=' + bareFromHits)
 
   // Guard: no `key:` inside props object of jsx()/jsxs() (F6)
   const keyInPropsRe = /\bjsxs?\(\s*[^,]+,\s*\{[^}]*\bkey\s*:/g

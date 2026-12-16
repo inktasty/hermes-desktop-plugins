@@ -99,14 +99,18 @@ function build() {
 
   const output = header + importLines.join('\n') + '\n\n' + bodies.join('\n\n') + '\n'
 
-  // Guard: no bare `from ` inside string literals (older import scanners trip on it).
+  // Guard: refuse any string literal containing an import-specifier pattern
+  // (`from '...'`, `import('...')`, `import '...'`) that would trip a naive
+  // regex import scanner. Plain English like "Install from Git" is safe.
+  const naiveImportRe = /(?:from\s*|import\s*\(\s*|import\s+)(['"])([^'"]+)\1/g
   const stringLitRe = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g
   let m
   while ((m = stringLitRe.exec(output)) !== null) {
-    if (/\bfrom\s+/.test(m[2])) {
+    if (naiveImportRe.test(m[2])) {
       const line = output.slice(0, m.index).split('\n').length
-      throw new Error(`Forbidden bare "from " inside string literal at desktop/plugin.js:${line}`)
+      throw new Error(`Forbidden import-like syntax inside string literal at desktop/plugin.js:${line}`)
     }
+    naiveImportRe.lastIndex = 0
   }
 
   return output
