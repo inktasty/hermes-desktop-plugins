@@ -1029,7 +1029,7 @@ function UpdateBanner({ meta }) {
           }),
           jsx('span', {
             className: 'text-[0.6875rem] text-(--ui-text-secondary)',
-            children: 'In Capabilities, then Plugins, reinstall ' + REPO + ' with Force reinstall (replace if already installed).'
+            children: 'In Capabilities, then Plugins, reinstall ' + REPO + ' under Advanced with Force reinstall (replace if already installed).'
           })
         ]
       }),

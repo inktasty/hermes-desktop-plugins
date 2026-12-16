@@ -1293,7 +1293,7 @@ async function testOpencodeUsageFull() {
     // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo name)
     check('update-nudge: page shows exact Install from Git and Force reinstall labels',
       pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.0.') &&
-      pageOut.text.includes('In Capabilities, then Plugins, reinstall inktasty/hermes-desktop-plugins with Force reinstall (replace if already installed).'),
+      pageOut.text.includes('In Capabilities, then Plugins, reinstall inktasty/hermes-desktop-plugins under Advanced with Force reinstall (replace if already installed).'),
       pageOut.text)
     primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins').props.onClick()
     check('update-nudge: Open Plugins navigates to /capabilities?tab=plugins', sdk.navigations.includes('/capabilities?tab=plugins'))

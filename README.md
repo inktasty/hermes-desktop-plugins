@@ -8,7 +8,7 @@ No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`
 
 | Feature | Surface | What it does |
 | --- | --- | --- |
-| **DeepSeek Rate** (`deepseek-rate`) | Status-bar chip | Shown only while a DeepSeek model is active for the focused session. Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. |
+| **DeepSeek Rate** (`deepseek-rate`) | Status-bar chip | Shown whenever the chip is enabled; coloured while a DeepSeek model is active for the focused session and neutral otherwise (the **Only show DeepSeek chip on DeepSeek models** setting hides it outside DeepSeek sessions). Shows whether DeepSeek is billing **Peak 2x** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. |
 | **OpenCode Go Usage** (`opencode-usage`) | Status-bar chip + full page (`/usage-kit`) + palette commands | Live 5-hour, weekly, and monthly quota windows with usage-vs-elapsed gauges, pace projections, reset countdowns, multi-key credential-pool support (benched keys fold into one expandable line), a sortable/filterable models table (prices, caps, promotions, ZDR footnotes, release dates), and a **Settings** panel. Automatically hides its chip (with an explanation on the page) when no OpenCode Go key exists on the gateway, while still showing the public models and price table. |
 | **Session Usage** (`session-usage`) | Status-bar chip + hover popover | Shows the focused session's cost (exact billed spend when available, otherwise an incremental token estimate via the gateway's `models_dev_cache.json`, including DeepSeek 2× peak doubling), plus tokens, cache-hit rate, API calls, context fill, model release date, per-1M-token rates, and visible error reasons if polling fails. |
 | **Deer mode** | Settings & command palette | Deer mode |
@@ -36,18 +36,20 @@ Then in Hermes Desktop: open **Capabilities → Plugins**, click **Rescan** if n
 Paste this prompt into your Hermes agent:
 
 ```text
-Guide me through installing inktasty/hermes-desktop-plugins (usage-kit) against my remote gateway via Hermes Desktop's Capabilities -> Plugins -> Install from Git so the agent half installs on the gateway and the desktop half clones locally, then confirm the Usage Kit desktop switch is enabled.
+Guide me through installing inktasty/hermes-desktop-plugins (usage-kit) against my remote gateway via Hermes Desktop's Capabilities -> Plugins -> Install from Git so the agent half installs on the gateway and the desktop half clones locally, keeping the Desktop UI target checked, then confirm the Usage Kit desktop switch is enabled.
 ```
 
 Steps by hand:
 
 1. In Hermes Desktop, open **Capabilities → Plugins → Install from Git**.
-2. Enter `inktasty/hermes-desktop-plugins`, review the probe, and click **Install**.
+2. Enter `inktasty/hermes-desktop-plugins`, review the probe, keep the **Desktop UI** target checked (the dialog's note says it installs into this app's local desktop-plugins folder), and click **Install**.
    - Hermes installs the agent + dashboard API half on the remote gateway.
    - Electron clones the desktop half (`desktop/plugin.js`) locally onto the app machine.
 3. Turn on both the gateway plugin (if not auto-enabled) and the **Usage Kit** desktop switch.
 
-> Do not install *only* via `hermes plugins install` on the remote gateway: native Desktop reconciles only local homes, so a remote-only install shows the desktop half as unavailable until installed via **Install from Git**.
+> To reinstall an existing copy from the same dialog, open **Advanced** and turn on **Force reinstall (replace if already installed)**.
+>
+> Do not install *only* via `hermes plugins install` on the remote gateway: native Desktop reconciles only local homes, so a remote-only install shows the desktop half as unavailable until installed via **Install from Git** with **Desktop UI** checked.
 
 ## Moving from the old `install.sh` version
 
@@ -82,34 +84,36 @@ How updates flow:
 - **Gateway half (`plugin_api.py` and backend logic):** updates natively through `hermes plugins check-updates`, `hermes plugins update usage-kit`, or Hermes's built-in `plugins.auto_apply`. Updated API routes remount automatically without restarting the gateway.
 - **Local Desktop app:** reconciles the updated `desktop/plugin.js` from `~/.hermes/plugins/usage-kit/` on next root resolution, **Capabilities → Plugins → Rescan**, or app restart.
 - **Remote native Desktop app:** Electron cannot read the remote gateway's plugin directory, so the local `desktop/plugin.js` does not auto-follow gateway updates. Usage Kit checks `GET /api/plugins/usage-kit/meta` against its baked desktop version:
-  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo name** button, and the exact app wording (**In Capabilities, then Plugins, reinstall `inktasty/hermes-desktop-plugins` with Force reinstall (replace if already installed)**).
+  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo name** button, and the exact app wording (**In Capabilities, then Plugins, reinstall `inktasty/hermes-desktop-plugins` under Advanced with Force reinstall (replace if already installed)**).
   - If the gateway half is **older**, the page notes `hermes plugins update usage-kit`.
   - Nothing is ever triggered automatically.
 - **Browser Webapp (served by the gateway):** automatically serves the gateway's reconciled desktop copy.
 
 ## Settings
 
-Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit: Open usage & settings`). The **Settings** section stores every choice in `ctx.storage`:
+Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit: Open usage and settings`). The **Settings** section stores every choice in `ctx.storage`:
 
 - **DeepSeek chip** — show or hide the DeepSeek status-bar chip (default: on).
 - **Only show DeepSeek chip on DeepSeek models** — when off (default), the chip stays visible and only turns coloured while a DeepSeek model is active, neutral otherwise; when on, it hides outside DeepSeek sessions.
-- **OpenCode Go chip & page** — enable or disable the OpenCode Go chip and quota/models view (default: on; chip auto-hides if no Go key is configured on the gateway).
-- **Session usage chip** — show or hide the session-cost chip and hover popover (default: on).
+- **OpenCode Go chip and page** — enable or disable the OpenCode Go chip and quota/models view (default: on; chip auto-hides if no Go key is configured on the gateway).
+- **Session cost chip** — show or hide the session-cost chip and hover popover (default: on).
 - **Chip shows** *(multi-key pools only)* — `Key in use`, `Combined` (pool mean), or a specific `Key N`.
-- **Show the key position on the chip** — toggles the `(2/2)` marker for multi-key pools.
+- **Show key number on the chip** — toggles the `(2/2)` marker for multi-key pools.
 - **Refresh every** — `30s`, `1m`, or `5m`.
-- **Dot turns amber at** — `60%`, `75%`, or `85%` (red always starts at `85%`).
-- **Show gateway credential names** — optionally display raw credential labels/sources alongside `Key 1` / `Key 2`.
+- **Turn amber at** — `60%`, `75%`, or `85%` (red always starts at `85%`).
+- **Show key names from Hermes** — optionally display raw credential labels/sources alongside `Key 1` / `Key 2`.
+- **Deer mode** — renames subagents to deers throughout the English desktop UI and adds the deer chip glyph and palette entries (default: off).
 
 ## Requirements
 
 - **Hermes Agent v1.0.4 or later** (`requires_hermes: ">=1.0.4"`).
-- **For OpenCode Go quota tracking (optional):** an OpenCode Go API key on the gateway — either `OPENCODE_GO_API_KEY` (plus `_2`, `_3`, ... for extra keys) in `$HERMES_HOME/.env`, or entries under `credential_pool["opencode-go"]` in `$HERMES_HOME/auth.json`. If no key is present, the DeepSeek and Session Usage chips keep working and the OpenCode Go chip hides itself cleanly.
-- **For exact billed spend on Nous-routed sessions (optional):** set `HERMES_DEV_CREDITS=1` in the gateway `.env` and restart the gateway. Without it, Session Usage shows token estimates labeled `(est.)`.
+- **For OpenCode Go quota tracking (optional):** an OpenCode Go API key on the gateway — either `OPENCODE_GO_API_KEY` (plus `_2`, `_3`, ... for extra keys) in `$HERMES_HOME/.env`, or entries under `credential_pool["opencode-go"]` in `$HERMES_HOME/auth.json`. If no key is present, the DeepSeek and Session Usage chips keep working, the OpenCode Go chip hides itself cleanly, and the public models/price table stays visible on the Usage Kit page.
+- **For exact billed spend on Nous-routed sessions (optional):** set `HERMES_DEV_CREDITS=1` in the gateway `.env` and restart the gateway. Without it, Session Usage shows `Estimated cost` values and prefixes the chip estimate with `~`.
 
 ## Privacy
 
 - API keys are read only inside the gateway process (`dashboard/opencode_go_usage.py` and `dashboard/opencode_go_models.py`) to call OpenCode's APIs; **no route ever returns a key, token, or secret**.
+- Credential labels and source names (for example a pool entry's label, or `env:OPENCODE_GO_API_KEY`) are included in the authenticated `/api/plugins/usage-kit/opencode/usage` and `/opencode/models` responses so the optional **Show key names from Hermes** setting can display them. They are never key values; without that setting the page shows `Key 1`, `Key 2`, and so on.
 - `GET /api/plugins/usage-kit/meta` returns only the package version and boolean/count feature availability.
 - DeepSeek peak-rate detection is pure UTC clock math and makes zero outbound network calls.
 - Session Usage price lookup reads only the gateway's local `models_dev_cache.json` file.
@@ -120,7 +124,7 @@ Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit:
 ### Frequently asked questions
 
 - **Why is the OpenCode Go chip missing from my status bar?**
-  Either **OpenCode Go chip & page** is switched off in Settings, or the gateway reported no `OPENCODE_GO_API_KEY` in `.env` or `auth.json`. Open the **Usage Kit** page to see the exact status.
+  Either **OpenCode Go chip and page** is switched off in Settings, or the gateway reported no `OPENCODE_GO_API_KEY` in `.env` or `auth.json`. Open the **Usage Kit** page to see the exact status.
 - **Why does Session Usage show `—` for cost or release date?**
   Either no turns have run yet, the local `models_dev_cache.json` has no entry/cost card for that model, or polling failed (the popover displays the exact reason).
 - **Why does a release date appear one day earlier west of UTC?**
@@ -130,7 +134,7 @@ Open the **Usage Kit** page from the sidebar (or Command Palette → `Usage Kit:
 
 ### What this plugin cannot do
 
-- **Auto-update the desktop JS half on a remote native Desktop client.** Hermes v1.0.4 does not sync desktop halves from a remote gateway to native Electron; you must run **Install from Git → Force reinstall** when the update banner notifies you of a newer desktop version.
+- **Auto-update the desktop JS half on a remote native Desktop client.** Hermes v1.0.4 does not sync desktop halves from a remote gateway to native Electron; you must run **Install from Git**, keep **Desktop UI** checked, and turn on **Force reinstall (replace if already installed)** under **Advanced** when the update banner notifies you of a newer desktop version.
 - **Show OpenCode Go dollar spend or Zen balance.** OpenCode's API key usage endpoint returns percentage windows only; dollar spend and Zen balance require signing in to the OpenCode Console in a browser.
 - **Guarantee exact billing on non-Nous providers.** Non-Nous session costs are estimates derived from cached `models.dev` rates (and DeepSeek's documented 2× UTC peak windows). If a provider changes pricing before the local cache refreshes, estimates can lag.
 - **Override custom model pricing in the UI.** Rates come strictly from the gateway's `models_dev_cache.json`.
