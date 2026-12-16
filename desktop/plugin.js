@@ -2508,7 +2508,7 @@ function UsagePage() {
                                 })
                               }),
 
-                  noGoKey ? null : jsx(ModelsTable, { models, error: modelsError })
+                  jsx(ModelsTable, { models, error: modelsError })
                 ]
               }),
 

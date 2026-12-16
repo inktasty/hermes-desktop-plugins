@@ -1320,8 +1320,9 @@ async function testOpencodeUsageFull() {
     check('opencode: no Go key explains reason on plugin page',
       noKeyPage.text.includes('No OpenCode Go key found. Add your key to Hermes to see usage here and in the status bar.') &&
       !noKeyPage.text.includes('OPENCODE_GO_API_KEY'))
-    check('opencode: no Go key hides usage blocks and models below the notice',
-      !noKeyPage.text.includes('of the quota spent') && !noKeyPage.text.includes('Models on Go'))
+    check('opencode: no Go key hides usage blocks but keeps the public models table',
+      !noKeyPage.text.includes('of the quota spent') &&
+      noKeyPage.text.includes('Models on Go') && noKeyPage.text.includes('Alpha 1'), noKeyPage.text)
 
     // One-key layout: no per-key header, plain window grid renders
     metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true, opencode_go_key_count: 1 } }
