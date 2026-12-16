@@ -1133,6 +1133,16 @@ async function testOpencodeUsageFull() {
       tblDefault.text.includes('1 of 6 prices differ') && tblDefault.text.includes('Prices from OpenCode\'s docs and live catalog.'))
     check('ModelsTable cap tooltip lists per-plan limits', tblDefault.titles.some(t => t.includes('Go $120') && t.includes('Go Plus $360')))
     check('ModelsTable shows uncapped divider as plain row', tblDefault.text.includes('Also served by Go, no published cap'))
+    const dividerEl = tblDefault.els.find(e => e.props.children === 'Also served by Go, no published cap')
+    check('ModelsTable uncapped divider is not a spanning grid child',
+      Boolean(dividerEl) && !(dividerEl.props.style && dividerEl.props.style.gridColumn),
+      dividerEl && JSON.stringify(dividerEl.props))
+    check('ModelsTable uses an eight-column grid with a 12rem name floor',
+      (() => {
+        const grid = tblDefault.els.find(e => String(e.props?.style?.gridTemplateColumns || '').startsWith('minmax(12rem'))
+        const cols = (String(grid?.props?.style?.gridTemplateColumns || '').match(/minmax\([^)]*\)|\S+/g) || [])
+        return Boolean(grid) && cols.length === 8
+      })())
     check('ModelsTable uses clear headers and caption',
       tblDefault.text.includes('Requests a month (est.)') && tblDefault.text.includes('Data kept') &&
       tblDefault.text.includes('Prices are per 1 million tokens. Cap is the monthly spend limit.'))
@@ -1220,12 +1230,15 @@ async function testOpencodeUsageFull() {
     check('rest timeout: /opencode/models passes explicit timeoutMs', timeoutFor('/opencode/models') === 45000, String(timeoutFor('/opencode/models')))
 
     const pageHooks = new Set()
+    const noKeyHooks = new Set()
     const chipHooks = new Set()
     const pageOut = render(pageContrib.render)
     pageHooks.add(pageOut.hooks)
     check('multi-key: page renders without error', !pageOut.err, String(pageOut.err || ''))
     check('multi-key: header reserves --window-controls-right',
       pageOut.els.some(e => String(e.props?.style?.paddingRight || '').includes('--window-controls-right')))
+    check('multi-key: header reserves the window-control area and pads past its width',
+      pageOut.els.some(e => String(e.props?.style?.paddingRight || '').includes('max(1.25rem')))
     check('multi-key: both keys render under position names without raw labels',
       pageOut.text.includes('Key 1') && pageOut.text.includes('Key 2') &&
       !pageOut.text.includes('pool-primary') && !pageOut.text.includes('pool-backup'))
@@ -1265,6 +1278,17 @@ async function testOpencodeUsageFull() {
       cap.opened.includes('https://opencode.ai/workspace') &&
       cap.opened.includes('https://opencode.ai/v2/docs/console/go') &&
       cap.opened.includes('https://x.com/opencode/status/1'))
+
+    // Manual Refresh button refetches inside the freshness window
+    const refreshCountBefore = cap.restCalls.length
+    const countPath = (p, from) => cap.restCalls.slice(from).filter(c => c.path === p).length
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Refresh').props.onClick()
+    await settle()
+    check('opencode: manual Refresh button refetches meta, usage, and models inside freshness window',
+      countPath('/meta', refreshCountBefore) === 1 &&
+      countPath('/opencode/usage', refreshCountBefore) === 1 &&
+      countPath('/opencode/models', refreshCountBefore) === 1,
+      JSON.stringify(cap.restCalls.slice(refreshCountBefore).map(c => c.path)))
 
     // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo name)
     check('update-nudge: page shows exact Install from Git and Force reinstall labels',
@@ -1319,6 +1343,7 @@ async function testOpencodeUsageFull() {
     const noKeyChip = render(chipContrib.render)
     chipHooks.add(noKeyChip.hooks)
     const noKeyPage = render(pageContrib.render)
+    noKeyHooks.add(noKeyPage.hooks)
     check('opencode: no Go key hides status chip', noKeyChip.prims.length === 0 && noKeyChip.text === '')
     check('opencode: no Go key explains reason on plugin page',
       noKeyPage.text.includes('No OpenCode Go key found. Add your key to Hermes to see usage here and in the status bar.') &&
@@ -1348,9 +1373,14 @@ async function testOpencodeUsageFull() {
       errPage.text.includes('Could not load OpenCode Go usage.') &&
       !errPage.text.includes('code 503') && !errPage.text.includes('upstream_down'), errPage.text)
 
-    // Multi-key page hooks (10 page + 2 KeyBlock = 12) and single-key page hooks (10) are each constant
+    // Multi-key page hooks (10 page + 2 KeyBlock = 12) and single-key/no-key page hooks (10)
+    // are each constant. The no-key page renders zero KeyBlocks just like one-key, so it is
+    // asserted against the single-key count in its own set (not the multi-key set).
     check('opencode: multi-key page hook count constant across all transitions', pageHooks.size === 1, [...pageHooks].join(','))
     check('opencode: single-key page hook count constant across normal/error states', oneKeyPage.hooks === errPage.hooks, `${oneKeyPage.hooks} vs ${errPage.hooks}`)
+    check('opencode: no-key page hook count is constant and matches the single-key page',
+      noKeyHooks.size === 1 && noKeyPage.hooks === oneKeyPage.hooks,
+      `noKey=${[...noKeyHooks]} oneKey=${oneKeyPage.hooks}`)
     check('opencode: chip hook count stable across all states', chipHooks.size === 1, [...chipHooks].join(','))
 
     // Restored models cache reports real fetched_at age (never "just now")
