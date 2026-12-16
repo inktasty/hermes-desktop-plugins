@@ -997,7 +997,7 @@ async function testOpencodeUsageFull() {
     const { mod, ns } = await loadPlugin()
     const {
       pageStale, sanitizeSettings, combinedWindows, chipSelection,
-      filterModels, sortModels, sortModelsMulti, ModelsTable, versionStatus
+      filterModels, sortModels, sortModelsMulti, ModelsTable, pctText, versionStatus
     } = ns
     const now = Date.UTC(2026, 9, 15, 12, 0)
     Date.now = () => now
@@ -1205,6 +1205,13 @@ async function testOpencodeUsageFull() {
       primOf(pageOut, 'Button').some(b => b.props['aria-expanded'] === false))
     check('multi-key: active Key 2 is marked in use with windows and next-reset summary',
       pageOut.text.includes('in use') && pageOut.text.includes('Next reset in') && pageOut.text.includes('Ahead of pace'))
+    check('opencode: page shows window limit rules in plain units',
+      pageOut.text.includes('5-hour cap is 20% of the monthly cap; weekly cap is 50% of the monthly cap.') &&
+      pageOut.text.includes('Prices are per 1 million tokens. Cap is the monthly spend limit.'))
+    check('opencode: window column uses plain reset labels',
+      pageOut.text.includes('Resets in') && pageOut.text.includes('Resets'))
+    check('opencode: percentage formatter rounds to whole numbers',
+      pctText(59.6) === '60%' && pctText(null) === '—', String(pctText(59.6)))
 
     // Unfold Key 1 -> reveals windows & drops inline summary; fold again -> hides
     const foldBtn = primOf(pageOut, 'Button').find(b => b.props['aria-expanded'] === false)
@@ -1245,6 +1252,9 @@ async function testOpencodeUsageFull() {
       chipOut.text.includes('(2/2)') && chipOut.text.includes('12/47/6%') &&
       !chipOut.text.includes('pool-backup') &&
       (primOf(chipOut, 'Tip')[0]?.props.label || '').includes('Update available: v2.1.0'))
+    check('opencode: Go chip exposes state for screen readers',
+      chipOut.els.some(e => String(e.props?.className || '').includes('sr-only') && String(e.props?.children || '').includes('Status:')) &&
+      chipOut.els.some(e => String(e.props?.['aria-label'] || '').includes('Status: ok')))
 
     const chipSrcControl = primOf(pageOut, 'SegmentedControl').find(s => (s.props.options || []).some(o => o.id === 'combined'))
     check('settings: chipSource offers Key in use, Combined, Key 1, Key 2',

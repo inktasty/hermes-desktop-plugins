@@ -171,7 +171,7 @@ function fmtWindowLength(seconds) {
   return n + (n === 1 ? ' hour' : ' hours')
 }
 
-const pctText = value => (value == null ? '—' : (Math.round(value * 10) / 10) + '%')
+export const pctText = value => (value == null ? '—' : Math.round(value) + '%')
 
 function toneOf(used) {
   if (used == null) return 'muted'
@@ -316,7 +316,7 @@ function WindowColumn({ win, now }) {
       }),
       Gauge({ used, elapsed: win.elapsed_percent }),
       jsxs('div', {
-        className: 'flex items-center gap-3 text-[0.625rem] text-(--ui-text-tertiary)',
+        className: 'flex items-center gap-3 text-[0.6875rem] text-(--ui-text-tertiary)',
         children: [
           jsxs('span', {
             className: 'flex items-center gap-1',
@@ -876,7 +876,7 @@ export function ModelsTable({ models, error, initialControls }) {
         : null,
 
       jsxs('div', {
-        className: 'flex flex-col gap-1 text-[0.625rem] text-(--ui-text-tertiary)',
+        className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-tertiary)',
         children: [
           jsx('div', {
             children: 'Prices from OpenCode\'s docs and live catalog. '
@@ -887,7 +887,7 @@ export function ModelsTable({ models, error, initialControls }) {
                 children: 'Window limits: '
                   + (payload.plan.five_hour_share != null ? '5-hour cap is ' + Math.round(payload.plan.five_hour_share * 100) + '% of the monthly cap' : '')
                   + (payload.plan.five_hour_share != null && payload.plan.weekly_share != null ? '; ' : '')
-                  + (payload.plan.weekly_share != null ? 'weekly cap is ' + Math.round(payload.plan.weekly_share * 100) + '%' : '')
+                  + (payload.plan.weekly_share != null ? 'weekly cap is ' + Math.round(payload.plan.weekly_share * 100) + '% of the monthly cap' : '')
                   + '.'
               })
             : null,
@@ -1364,9 +1364,13 @@ function UsageChip() {
   }
   tipLines.push('Click to open Usage Kit.')
   const tip = tipLines.join('\n')
+  const tone = windows.length ? toneOf(worst) : 'muted'
+  const stateWord = tone === 'bad' ? 'limit reached' : tone === 'warn' ? 'near limit' : tone === 'good' ? 'ok' : 'no data'
   const spoken = windows.length
-    ? 'OpenCode Go usage: ' + windows.map(w => w.label + ' ' + pctOf(w) + ' used').join(', ') + '. Opens the Usage Kit page.'
-    : 'OpenCode Go usage. Opens the Usage Kit page.'
+    ? 'OpenCode Go usage: ' + windows.map(w => w.label + ' ' + pctOf(w) + ' used').join(', ') +
+      '. Status: ' + stateWord + '. Opens the Usage Kit page.'
+    : 'OpenCode Go usage. ' + (error ? 'Could not load.' : loading ? 'Loading.' : 'No usage data.') +
+      ' Opens the Usage Kit page.'
 
   const chip = jsxs('button', {
     className: cn(
@@ -1382,9 +1386,10 @@ function UsageChip() {
       host.navigate(ROUTE)
     },
     children: [
-      jsx(StatusDot, { tone: windows.length ? toneOf(worst) : 'muted' }),
+      jsx(StatusDot, { tone: windows.length ? tone : 'muted' }),
       settings.deerMode ? jsx(DeerGlyph, {}) : null,
       jsx('span', { children: 'Go' }),
+      windows.length ? jsx('span', { className: 'sr-only', children: 'Status: ' + stateWord + '. ' }) : null,
       marker
         ? jsx('span', { className: 'text-(--ui-text-tertiary)', children: marker })
         : null,
