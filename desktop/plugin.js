@@ -2792,7 +2792,7 @@ export { VERSION }
 export default {
   id: ID,
   name: 'Usage Kit',
-  description: 'DeepSeek peak-rate chip, OpenCode Go usage page and chip, and session-usage cost chip.',
+  description: 'Usage Kit (DeepSeek Rate / deepseek-rate, OpenCode Go Usage / opencode-usage, Session Usage / session-usage): DeepSeek peak-rate chip, OpenCode Go usage page and chip, and session cost chip.',
   SessionPanel,
   register(ctx) {
     pluginCtx = ctx

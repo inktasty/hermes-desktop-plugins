@@ -158,11 +158,15 @@ cd verify && TZ=UTC node harness.mjs
 cd verify && TZ=America/Los_Angeles node harness.mjs
 cd verify && TZ=Australia/Sydney node harness.mjs
 
-# Tailwind class audit against Hermes Desktop v1.0.4 sources
+# Tailwind class audit & Deer overlay key check against Hermes Desktop v1.0.4 sources
 cd verify && DESKTOP_SRC=/path/to/hermes-agent/apps/desktop/src node class-audit.mjs --strict
+cd verify && DESKTOP_SRC=/path/to/hermes-agent/apps/desktop/src node deer-overlay-check.mjs
 
 # Real React 19 lifecycle tier (zero warnings gate) + mutation proof
 cd verify/react-tier && npm ci && TZ=UTC node run.mjs && TZ=UTC node mutation-proof.mjs
+
+# Tear property-based tests against src/
+cd tests/tear && npm ci && TZ=UTC npm run test:tear
 
 # Hermes native package validation
 hermes plugins validate .
@@ -176,7 +180,7 @@ Serve the repo root and open `verify/preview.html` (requires `verify/react-tier/
 ```bash
 python3 -m http.server 8765
 # Open http://127.0.0.1:8765/verify/preview.html?theme=dark&mode=normal
-# Modes: normal | update | error | session | nokey
+# Modes: normal | update | error | session | nokey | deer
 # Themes: dark | light
 ```
 

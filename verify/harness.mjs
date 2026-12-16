@@ -1403,6 +1403,12 @@ async function testDeerMode() {
     check('deer: popoverWorkingAdvanced singular/plural',
       DEER_OVERLAY.sidebar.row.popoverWorkingAdvanced(1) === 'Writing reply · 1 deer out grazing' &&
       DEER_OVERLAY.sidebar.row.popoverWorkingAdvanced(2) === 'Writing reply · 2 deers out grazing')
+    check('deer: statusDelegatingAdvanced singular/plural',
+      DEER_OVERLAY.sidebar.row.statusDelegatingAdvanced(1) === '1 deer' &&
+      DEER_OVERLAY.sidebar.row.statusDelegatingAdvanced(4) === '4 deers')
+    check('deer: srDelegatingAdvanced singular/plural',
+      DEER_OVERLAY.sidebar.row.srDelegatingAdvanced(1) === 'reply ready, 1 deer still out grazing' &&
+      DEER_OVERLAY.sidebar.row.srDelegatingAdvanced(2) === 'reply ready, 2 deers still out grazing')
 
     const now = Date.UTC(2026, 9, 15, 12, 0)
     Date.now = () => now
@@ -1419,8 +1425,10 @@ async function testDeerMode() {
 
     const openCmd = cap.contributions.find(c => c.id === 'open')
     const kws = openCmd?.data?.keywords || []
+    const refreshKws = cap.contributions.find(c => c.id === 'refresh')?.data?.keywords || []
     for (const oldName of ['DeepSeek Rate', 'deepseek-rate', 'OpenCode Go Usage', 'opencode-usage', 'Session Usage', 'session-usage']) {
-      check('searchability: palette keywords include ' + oldName, kws.includes(oldName))
+      check('searchability: palette keywords include ' + oldName, kws.includes(oldName) && refreshKws.includes(oldName))
+      check('searchability: plugin description includes ' + oldName, String(mod.description || '').includes(oldName))
     }
 
     check('deer: off by default (no overlay registered)', cap.localeRegistrations.length === 0)
