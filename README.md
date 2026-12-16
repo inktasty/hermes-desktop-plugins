@@ -8,7 +8,7 @@ No `install.sh`, no path tokens, no copying scripts into `$HERMES_HOME/scripts/`
 
 | Feature | Surface | What it does |
 | --- | --- | --- |
-| **DeepSeek Rate** (`deepseek-rate`) | Status-bar chip | Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. Colors green/amber only while a DeepSeek model is active for the focused session; neutral otherwise. |
+| **DeepSeek Rate** (`deepseek-rate`) | Status-bar chip | Shown only while a DeepSeek model is active for the focused session. Shows whether DeepSeek is billing **Peak 2×** (01:00–04:00 & 06:00–10:00 UTC Mon–Fri) or **Off-peak** in your local clock. |
 | **OpenCode Go Usage** (`opencode-usage`) | Status-bar chip + full page (`/usage-kit`) + palette commands | Live 5-hour, weekly, and monthly quota windows with usage-vs-elapsed gauges, pace projections, reset countdowns, multi-key credential-pool support (benched keys fold into one expandable line), a sortable/filterable models table (prices, caps, promotions, ZDR footnotes, release dates), and a **Settings** panel. Automatically hides its chip (with an explanation on the page) when no OpenCode Go key exists on the gateway. |
 | **Session Usage** (`session-usage`) | Status-bar chip + hover popover | Shows the focused session's cost (exact billed spend when available, otherwise an incremental token estimate via the gateway's `models_dev_cache.json`, including DeepSeek 2× peak doubling), plus tokens, cache-hit rate, API calls, context fill, model release date, per-1M-token rates, and visible error reasons if polling fails. |
 | **Deer mode** | Settings & command palette | Deer mode |
@@ -82,7 +82,7 @@ How updates flow:
 - **Gateway half (`plugin_api.py` and backend logic):** updates natively through `hermes plugins check-updates`, `hermes plugins update usage-kit`, or Hermes's built-in `plugins.auto_apply`. Updated API routes remount automatically without restarting the gateway.
 - **Local Desktop app:** reconciles the updated `desktop/plugin.js` from `~/.hermes/plugins/usage-kit/` on next root resolution, **Capabilities → Plugins → Rescan**, or app restart.
 - **Remote native Desktop app:** Electron cannot read the remote gateway's plugin directory, so the local `desktop/plugin.js` does not auto-follow gateway updates. Usage Kit checks `GET /api/plugins/usage-kit/meta` against its baked desktop version:
-  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo** button, and the exact steps (**Capabilities → Plugins → Install from Git → `inktasty/hermes-desktop-plugins` → Force reinstall**).
+  - If the gateway half is **newer**, an unobtrusive **Update available** banner appears on the Usage Kit page (and in chip tooltips) with an **Open Plugins** button, a **Copy repo name** button, and the exact app wording (**In Capabilities, then Plugins, reinstall `inktasty/hermes-desktop-plugins` with Force reinstall (replace if already installed)**).
   - If the gateway half is **older**, the page notes `hermes plugins update usage-kit`.
   - Nothing is ever triggered automatically.
 - **Browser Webapp (served by the gateway):** automatically serves the gateway's reconciled desktop copy.
