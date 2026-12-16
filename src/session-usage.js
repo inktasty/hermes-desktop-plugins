@@ -197,7 +197,7 @@ function costNote(key, text) {
   return jsx('div', { className: 'pt-0.5 text-[0.6875rem] text-(--ui-text-tertiary)', children: text }, key)
 }
 
-export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) {
+export function SessionPanel({ u, est, error, pollError, rates, updateNotice, deerMode }) {
   const billed = Number.isFinite(u && u.dev_credits_spent_micros)
   const peak = est ? est.peak : false
   const priced = Boolean(rates) && Number.isFinite(rates.input) && Number.isFinite(rates.output)
@@ -268,7 +268,7 @@ export function SessionPanel({ u, est, error, pollError, rates, updateNotice }) 
   }
   if (u && Number.isFinite(u.context_percent)) kids.push(jsx(SessionRow, { label: 'Context used', value: u.context_percent + '%' }, 'ctx'))
   if (u && Number.isFinite(u.compressions) && u.compressions > 0) kids.push(jsx(SessionRow, { label: 'Compressions', value: String(u.compressions) }, 'comp'))
-  if (u && Number.isFinite(u.active_subagents)) kids.push(jsx(SessionRow, { label: 'Active subagents', value: String(u.active_subagents) }, 'subs'))
+  if (u && Number.isFinite(u.active_subagents)) kids.push(jsx(SessionRow, { label: deerMode ? 'Active deers' : 'Active subagents', value: String(u.active_subagents) }, 'subs'))
 
   if (pollError) {
     kids.push(jsx('div', {
@@ -483,7 +483,7 @@ function registerSessionUsage(ctx) {
           align: 'end',
           sideOffset: 6,
           className: 'pointer-events-none w-[19rem] select-none',
-          children: jsx(SessionPanel, { u, est, error: ratesErr, pollError: pollErr, rates, updateNotice })
+          children: jsx(SessionPanel, { u, est, error: ratesErr, pollError: pollErr, rates, updateNotice, deerMode: settings.deerMode === true })
         })
       ]
     })

@@ -1505,6 +1505,12 @@ async function testDeerMode() {
     check('deer: Deers palette entry navigates to Settings > Model > delegation',
       sdk.navigations.includes('/settings?tab=config:model&page=delegation'))
 
+    const deerPanel = render(mod.SessionPanel, {
+      u: { model: 'deepseek-v4', total: 100, input: 80, output: 20, calls: 1, active_subagents: 2 },
+      est: null, error: null, pollError: null, rates: null, deerMode: true
+    })
+    check('deer: plugin session panel says Active deers in Deer mode', deerPanel.text.includes('Active deers') && !deerPanel.text.includes('Active subagents'))
+
     const dsOn = render(dsChip.render)
     const sessOn = render(sessChip.render)
     const ocOn = render(ocChip.render)
