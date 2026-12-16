@@ -31,3 +31,4 @@ verify/npm-shrinkwrap.json
 .worktrees/
 __pycache__/
 *.pyc
+.tear-failures/

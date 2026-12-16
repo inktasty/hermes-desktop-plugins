@@ -1,0 +1,11 @@
+{
+  "name": "usage-kit-tear-pbt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:tear": "node --test *.pbt.test.mjs"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "^0.3.1"
+  }
+}

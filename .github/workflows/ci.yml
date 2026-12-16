@@ -87,6 +87,21 @@ jobs:
           TZ: UTC
         run: npm ci && node run.mjs
 
+  tear-pbt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tear property-based tests across timezones
+        working-directory: tests/tear
+        run: |
+          npm ci
+          for tz in UTC Pacific/Kiritimati America/Los_Angeles; do
+            TZ="$tz" PBT_MAX_RUNS=200 PBT_SEED=20261215 npm run test:tear
+          done
+
   python-tests:
     runs-on: ubuntu-latest
     steps:
