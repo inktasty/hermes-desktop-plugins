@@ -1372,7 +1372,7 @@ function fmtWindowLength(seconds) {
   return n + (n === 1 ? ' hour' : ' hours')
 }
 
-export const pctText = value => (value == null ? '—' : Math.round(value) + '%')
+export const pctText = value => (value == null ? '—' : (Math.round(value * 10) / 10) + '%')
 
 function toneOf(used) {
   if (used == null) return 'muted'
@@ -2520,7 +2520,7 @@ function UsagePage() {
               jsx(Separator, {}),
               jsx('div', {
                 className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
-                children: 'Usage Kit v' + VERSION + '. Limits come from OpenCode. Percentages are rounded to whole numbers. Spend and Zen balance need you to be logged in to the OpenCode console, not just an API key.'
+                children: 'Usage Kit v' + VERSION + '. Limits come from OpenCode. Big percentages and chip figures are rounded to whole numbers. Spend and Zen balance need you to be logged in to the OpenCode console, not just an API key.'
               })
             ]
           })

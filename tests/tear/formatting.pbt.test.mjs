@@ -58,13 +58,13 @@ propTest(
 )
 
 propTest(
-  'percent formatting rounds to a whole number and never prints a bad number',
+  'percent formatting keeps one decimal and never prints a bad number',
   property(gen.int({ min: 0, max: 1000 }), k => {
     const value = k / 100
     const s = m.pctText(value)
     assert.ok(s.endsWith('%'), 'pct-has-percent-sign')
     assert.ok(noBad(s), 'pct-no-bad-number')
-    assert.ok(Math.abs(parseFloat(s) - value) <= 0.5, 'pct-roundtrip')
+    assert.ok(Math.abs(parseFloat(s) - value) <= 0.051, 'pct-roundtrip')
   })
 )
 

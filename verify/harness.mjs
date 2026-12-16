@@ -1239,8 +1239,11 @@ async function testOpencodeUsageFull() {
       pageOut.text.includes('Prices are per 1 million tokens. Cap is the monthly spend limit.'))
     check('opencode: window column uses plain reset labels',
       pageOut.text.includes('Resets in') && pageOut.text.includes('Resets'))
-    check('opencode: percentage formatter rounds to whole numbers',
-      pctText(59.6) === '60%' && pctText(null) === '—', String(pctText(59.6)))
+    check('opencode: percentage formatter keeps one decimal for small labels',
+      pctText(59.6) === '59.6%' && pctText(12) === '12%' && pctText(null) === '—', String(pctText(59.6)))
+    check('opencode: footer only claims whole-number rounding for big figures',
+      pageOut.text.includes('Big percentages and chip figures are rounded to whole numbers.'),
+      pageOut.text.slice(-260))
 
     // Unfold Key 1 -> reveals windows & drops inline summary; fold again -> hides
     const foldBtn = primOf(pageOut, 'Button').find(b => b.props['aria-expanded'] === false)
