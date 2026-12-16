@@ -1100,38 +1100,50 @@ async function testOpencodeUsageFull() {
     const tblDefault = render(ModelsTable, { models: modelsPayload, error: null })
     check('ModelsTable shows Models on Go header and served count', tblDefault.text.includes('Models on Go') && tblDefault.text.includes('6'))
     check('ModelsTable shows promo badge and catalog dagger', tblDefault.text.includes('2x · Ends Dec 31') && tblDefault.text.includes('†'))
-    check('ModelsTable shows mismatch count and API source footer',
-      tblDefault.text.includes('1 of 6 prices differ') && tblDefault.text.includes('OpenCode Go list + live catalog'))
+    check('ModelsTable shows mismatch count and plain source footer',
+      tblDefault.text.includes('1 of 6 prices differ') && tblDefault.text.includes('Prices from OpenCode\'s docs and live catalog.'))
     check('ModelsTable cap tooltip lists per-plan limits', tblDefault.titles.some(t => t.includes('Go $120') && t.includes('Go Plus $360')))
     check('ModelsTable shows uncapped divider as plain row', tblDefault.text.includes('Also served by Go, no published cap'))
-    check('ModelsTable shares minWidth 44rem for horizontal scroll stripes', tblDefault.els.some(e => e.props?.style?.minWidth === '44rem'))
-    check('ModelsTable uses 8-column grid with minmax(11rem) floor', tblDefault.els.some(e => String(e.props?.style?.gridTemplateColumns || '').startsWith('minmax(11rem')))
+    check('ModelsTable uses clear headers and caption',
+      tblDefault.text.includes('Requests a month (est.)') && tblDefault.text.includes('Data kept') &&
+      tblDefault.text.includes('Prices are per 1 million tokens. Cap is the monthly spend limit.'))
+    check('ModelsTable shares minWidth 52rem for horizontal scroll stripes', tblDefault.els.some(e => e.props?.style?.minWidth === '52rem'))
+    check('ModelsTable uses 8-column grid with minmax(12rem) floor', tblDefault.els.some(e => String(e.props?.style?.gridTemplateColumns || '').startsWith('minmax(12rem')))
     check('ModelsTable sits inside overflow-x-auto', tblDefault.els.some(e => String(e.props?.className || '').includes('overflow-x-auto')))
-    check('ModelsTable alternating rows carry inline zebra stripe', tblDefault.els.some(e => e.props?.style?.backgroundColor === 'var(--ui-bg-quaternary)'))
+    check('ModelsTable alternating rows carry class zebra stripe',
+      tblDefault.els.some(e => String(e.props?.className || '').includes('bg-(--ui-bg-quaternary)')) &&
+      !tblDefault.els.some(e => e.props?.style?.backgroundColor))
+    check('ModelsTable exposes table and header/cell roles',
+      tblDefault.els.some(e => e.props?.role === 'table') &&
+      tblDefault.els.filter(e => e.props?.role === 'columnheader').length >= 8 &&
+      tblDefault.els.some(e => e.props?.role === 'cell'))
+    check('ModelsTable hover-only notes moved to visible text',
+      tblDefault.text.includes('Zero data retention guaranteed.') &&
+      !tblDefault.titles.some(t => /not listed in the docs privacy table/i.test(t)))
     check('ModelsTable shows plan notes', tblDefault.text.includes('Go plan:') && tblDefault.text.includes('Shared monthly cap.'))
     check('ModelsTable renders viewer-zone released date', tblDefault.text.includes(viewerDateLabel('2026-09-22')))
-    check('ModelsTable ZDR cells render None, 30 days, Kept and missing-privacy dash title',
-      tblDefault.text.includes('None') && tblDefault.text.includes('30 days') && tblDefault.text.includes('Kept') &&
-      tblDefault.titles.some(t => /not listed in the docs privacy table/i.test(t)))
+    check('ModelsTable ZDR cells render None, 30 days, Kept and missing-privacy dash',
+      tblDefault.text.includes('None') && tblDefault.text.includes('30 days') && tblDefault.text.includes('Kept'))
     check('ModelsTable lists referenced privacy footnote and omits unreferenced note',
       tblDefault.text.includes('Zero data retention guaranteed.') && !tblDefault.text.includes('Should never render.'))
     check('ModelsTable announcements render calendar dates (not raw ISO) and source titles',
       tblDefault.text.includes('Stealth $100 cap') && tblDefault.text.includes('Free for one week') &&
-      !tblDefault.text.includes('2026-09-04') && tblDefault.titles.includes('https://x.com/opencode/status/1'))
+      !tblDefault.text.includes('2026-09-04') &&
+      primOf(tblDefault, 'Button').some(b => b.props.title === 'https://x.com/opencode/status/1'))
     check('ModelsTable unpriced model omitted from grid and named once under table',
       tblDefault.text.includes('Served, no published price: Delta Unpriced') && tblDefault.titles.includes('delta-unpriced'))
     check('ModelsTable uncapped cells say No cap', tblDefault.text.includes('No cap'))
     check('ModelsTable renders 2 sort controls without swap button when on Default',
-      primOf(tblDefault, 'SegmentedControl').length === 2 && !primOf(tblDefault, 'Button').some(b => /cost, then released|released, then cost/.test(String(b.props.children))))
+      primOf(tblDefault, 'SegmentedControl').length === 2 &&
+      !primOf(tblDefault, 'Button').some(b => /Cost first|Release date first/.test(String(b.props.children))))
 
     const tblBoth = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { costSort: 'cost-asc', releasedSort: 'released-desc', leader: 'cost' } })
-    check('ModelsTable both sorts active renders swap button and 1st/2nd rank labels',
-      tblBoth.text.includes('Sort cost (1st)') && tblBoth.text.includes('Sort released (2nd)') &&
-      primOf(tblBoth, 'Button').some(b => b.props.children === 'cost, then released'))
+    check('ModelsTable both sorts active renders swap button for next leader',
+      tblBoth.text.includes('Sort by cost') && tblBoth.text.includes('Sort by release date') &&
+      primOf(tblBoth, 'Button').some(b => b.props.children === 'Release date first' && b.props['aria-label'] === 'Sort by release date first'))
     const tblSwapped = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { costSort: 'cost-asc', releasedSort: 'released-desc', leader: 'released' } })
-    check('ModelsTable swapped leader shows released, then cost',
-      tblSwapped.text.includes('Sort released (1st)') && tblSwapped.text.includes('Sort cost (2nd)') &&
-      primOf(tblSwapped, 'Button').some(b => b.props.children === 'released, then cost'))
+    check('ModelsTable swapped leader offers cost first',
+      primOf(tblSwapped, 'Button').some(b => b.props.children === 'Cost first' && b.props['aria-label'] === 'Sort by cost first'))
     const tblZdr = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { zdrOnly: true } })
     check('ModelsTable ZDR filter keeps only ZDR rows and drops non-ZDR legend marks',
       tblZdr.text.includes('Alpha 1') && tblZdr.text.includes('Gamma 3') &&
@@ -1189,7 +1201,7 @@ async function testOpencodeUsageFull() {
       pageOut.text.includes('Key 1') && pageOut.text.includes('Key 2') &&
       !pageOut.text.includes('pool-primary') && !pageOut.text.includes('pool-backup'))
     check('multi-key: benched Key 1 starts folded with spend summary and aria-expanded=false',
-      pageOut.text.includes('exhausted') && pageOut.text.includes('100/80/50%') &&
+      pageOut.text.includes('exhausted') && pageOut.text.includes('Used: 5-hour 100%, Weekly 80%, Monthly 50%') &&
       primOf(pageOut, 'Button').some(b => b.props['aria-expanded'] === false))
     check('multi-key: active Key 2 is marked in use with windows and next-reset summary',
       pageOut.text.includes('in use') && pageOut.text.includes('Next reset in') && pageOut.text.includes('Ahead of pace'))
@@ -1200,16 +1212,16 @@ async function testOpencodeUsageFull() {
     const unfoldedPage = render(pageContrib.render)
     pageHooks.add(unfoldedPage.hooks)
     check('multi-key: unfolding reveals Key 1 windows and flips aria-expanded=true',
-      !unfoldedPage.text.includes('100/80/50%') && primOf(unfoldedPage, 'Button').some(b => b.props['aria-expanded'] === true))
+      !unfoldedPage.text.includes('Used: 5-hour 100%') && primOf(unfoldedPage, 'Button').some(b => b.props['aria-expanded'] === true))
     primOf(unfoldedPage, 'Button').find(b => b.props['aria-expanded'] === true).props.onClick()
     const refoldedPage = render(pageContrib.render)
     pageHooks.add(refoldedPage.hooks)
-    check('multi-key: re-folding restores summary', refoldedPage.text.includes('100/80/50%'))
+    check('multi-key: re-folding restores summary', refoldedPage.text.includes('Used: 5-hour 100%, Weekly 80%, Monthly 50%'))
 
     // Open external links: OpenCode console, OpenCode Go docs, promo, announcement
     primOf(pageOut, 'Button').find(b => b.props.children === 'OpenCode console').props.onClick()
     primOf(pageOut, 'Button').find(b => b.props.children === 'OpenCode Go docs').props.onClick()
-    pageOut.els.find(e => e.props?.title === 'https://x.com/opencode/status/1').props.onClick()
+    primOf(pageOut, 'Button').find(b => b.props.title === 'https://x.com/opencode/status/1').props.onClick()
     check('opencode: console, docs, and announcement open via ctx.os.openExternal',
       cap.opened.includes('https://opencode.ai/workspace') &&
       cap.opened.includes('https://opencode.ai/v2/docs/console/go') &&

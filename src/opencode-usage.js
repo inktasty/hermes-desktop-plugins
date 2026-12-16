@@ -34,8 +34,6 @@ const CONSOLE_URL = 'https://opencode.ai/workspace'
 const WINDOW_ORDER = ['rolling', 'weekly', 'monthly']
 
 const DASH = '—'
-const NOT_PUBLISHED = 'not published for this model'
-const NO_REGISTRY_DATE = 'not in the model registry, so it has no published release date'
 const ZDR_TEXT = { '30 days': '30 days', 'Not ZDR': 'Kept' }
 
 function ErrorBanner({ children }) {
@@ -165,8 +163,12 @@ function fmtUtcStamp(iso) {
 
 function fmtWindowLength(seconds) {
   if (!seconds) return '—'
-  if (seconds % 86400 === 0) return Math.round(seconds / 86400) + ' days'
-  return Math.round(seconds / 3600) + ' hours'
+  if (seconds % 86400 === 0) {
+    const n = Math.round(seconds / 86400)
+    return n + (n === 1 ? ' day' : ' days')
+  }
+  const n = Math.round(seconds / 3600)
+  return n + (n === 1 ? ' hour' : ' hours')
 }
 
 const pctText = value => (value == null ? '—' : (Math.round(value * 10) / 10) + '%')
@@ -216,6 +218,8 @@ function Gauge({ used, elapsed }) {
   const u = Math.max(0, Math.min(100, used == null ? 0 : used))
   const e = elapsed == null ? null : Math.max(0, Math.min(100, elapsed))
   return jsxs('div', {
+    role: 'img',
+    'aria-label': Math.round(u) + '% of quota spent' + (e == null ? '' : ', ' + Math.round(e) + '% of time gone'),
     className: 'relative',
     children: [
       jsxs('div', {
@@ -248,7 +252,7 @@ function Field({ label, value, strong }) {
   return jsxs('div', {
     className: 'flex items-baseline justify-between gap-3',
     children: [
-      jsx('span', { className: 'text-(--ui-text-quaternary)', children: label }),
+      jsx('span', { className: 'text-(--ui-text-tertiary)', children: label }),
       jsx('span', {
         className: cn('tabular-nums', strong ? 'text-foreground' : 'text-(--ui-text-secondary)'),
         children: value
@@ -266,19 +270,18 @@ function WindowColumn({ win, now }) {
   const verdict = win.projected_percent == null
     ? null
     : win.on_pace
-      ? { tone: 'muted', text: 'On track for ' + win.projected_percent + '% by reset' }
+      ? { tone: 'muted', text: 'On pace to use ' + Math.round(win.projected_percent) + '% by reset (estimate)' }
       : {
           tone: 'warn',
-          text: 'Ahead of pace' + (win.hits_limit_at ? ', hits the cap ~' + fmtStamp(win.hits_limit_at) : '') + ' (est.)'
+          text: 'Ahead of pace' + (win.hits_limit_at
+            ? '. At this rate the limit runs out around ' + fmtStamp(win.hits_limit_at) + ' (estimate)'
+            : ' (estimate)')
         }
 
   const dotTone = { good: 'good', warn: 'warn', bad: 'bad', muted: 'muted' }[tone]
 
   return jsxs('div', {
-    className: 'flex flex-col gap-3',
-    // Inline hairline separator: works identically in 3-column and stacked layouts
-    // without relying on uncompiled Tailwind responsive classes.
-    style: { borderTop: '1px solid var(--ui-stroke-tertiary)', paddingTop: '0.75rem' },
+    className: 'flex flex-col gap-3 border-t border-(--ui-stroke-tertiary) pt-3',
     children: [
       jsxs('div', {
         className: 'flex items-center justify-between gap-2',
@@ -304,17 +307,16 @@ function WindowColumn({ win, now }) {
         className: 'flex items-baseline gap-1.5',
         children: [
           jsx('span', {
-            className: cn('leading-none font-semibold tabular-nums', tone === 'bad' ? 'text-(--ui-red)' : 'text-foreground'),
+            className: cn('leading-none font-semibold tabular-nums', tone === 'bad' ? 'text-destructive' : 'text-foreground'),
             style: { fontSize: '1.75rem', lineHeight: 1 },
-            children: used == null ? '—' : String(used)
+            children: used == null ? '—' : Math.round(used) + '%'
           }),
-          jsx('span', { className: 'text-sm font-medium text-(--ui-text-secondary)', children: '%' }),
-          jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-quaternary)', children: 'of the quota spent' })
+          jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: 'of the quota spent' })
         ]
       }),
       Gauge({ used, elapsed: win.elapsed_percent }),
       jsxs('div', {
-        className: 'flex items-center gap-3 text-[0.625rem] text-(--ui-text-quaternary)',
+        className: 'flex items-center gap-3 text-[0.625rem] text-(--ui-text-tertiary)',
         children: [
           jsxs('span', {
             className: 'flex items-center gap-1',
@@ -337,17 +339,16 @@ function WindowColumn({ win, now }) {
       jsxs('div', {
         className: 'flex flex-col gap-1 text-[0.6875rem]',
         children: [
-          jsx(Field, { label: 'This window resets in', value: resetsMs == null ? '—' : fmtCountdown(resetsMs - now), strong: true }),
-          jsx(Field, { label: 'Reset happens', value: fmtResetLocal(win.resets_at, now) })
+          jsx(Field, { label: 'Resets in', value: resetsMs == null ? '—' : fmtCountdown(resetsMs - now), strong: true }),
+          jsx(Field, { label: 'Resets', value: fmtResetLocal(win.resets_at, now) })
         ]
       }),
       verdict
         ? jsxs('div', {
             className: cn(
               'flex items-center gap-1.5 text-[0.6875rem]',
-              verdict.tone === 'warn' ? null : 'text-(--ui-text-quaternary)'
+              verdict.tone === 'warn' ? 'text-amber-600 dark:text-amber-300' : 'text-(--ui-text-tertiary)'
             ),
-            style: verdict.tone === 'warn' ? { color: 'var(--ui-orange)' } : undefined,
             children: [
               jsx(Codicon, { name: verdict.tone === 'warn' ? 'warning' : 'check' }),
               verdict.text
@@ -360,6 +361,7 @@ function WindowColumn({ win, now }) {
           size: 'xs',
           className: 'self-start',
           onClick: () => setOpen(v => !v),
+          'aria-expanded': open,
           children: jsxs('span', {
             className: 'flex items-center gap-1',
             children: [
@@ -380,7 +382,7 @@ function WindowColumn({ win, now }) {
                 ? null
                 : jsx(Field, { label: 'Window time gone by', value: pctText(win.elapsed_percent) }),
               jsx(Field, { label: 'Reported status', value: win.status || '—', strong: win.status !== 'ok' }),
-              jsx(Field, { label: 'Reset instant', value: fmtUtcStamp(win.resets_at) })
+              jsx(Field, { label: 'Reset time (UTC)', value: fmtUtcStamp(win.resets_at) })
             ]
           })
         : null
@@ -520,10 +522,9 @@ export function ModelsTable({ models, error, initialControls }) {
     activeSorts.push({ key: 'released', dir: sortDirOf(releasedSort) })
   }
 
-  const orderLabel = leader === 'released' ? 'released, then cost' : 'cost, then released'
-  const rankLabel = (base, rank) => (rank ? base + ' (' + rank + ')' : base)
-  const costRank = bothSorts ? (leader === 'cost' ? '1st' : '2nd') : null
-  const releasedRank = bothSorts ? (leader === 'released' ? '1st' : '2nd') : null
+  const nextLeader = leader === 'released' ? 'cost' : 'released'
+  const nextLabel = nextLeader === 'cost' ? 'Cost first' : 'Release date first'
+  const nextAria = nextLeader === 'cost' ? 'Sort by cost first' : 'Sort by release date first'
 
   const shown = filterModels(sortModelsMulti(list, activeSorts), { zdrOnly, query })
   const nothingMatches = list.length > 0 && shown.length === 0
@@ -534,8 +535,8 @@ export function ModelsTable({ models, error, initialControls }) {
   const unpriced = shown.filter(m => m.monthly_usd == null && !hasPrice(m))
   const fetchedMs = parseMs(payload.fetched_at)
 
-  const gridTemplate = 'minmax(11rem, 1.6fr) 5.5rem 4rem 4rem 4.5rem 3.5rem 4.5rem 3.5rem'
-  const tableMinWidth = '44rem'
+  const gridTemplate = 'minmax(12rem, 1.8fr) 5.5rem 4.5rem 4.5rem 5.5rem 6rem 7rem 5rem'
+  const tableMinWidth = '52rem'
 
   const notesByKey = new Map((payload.privacy_notes || []).map(n => [n.key, n]))
   const noteIndex = new Map()
@@ -560,31 +561,31 @@ export function ModelsTable({ models, error, initialControls }) {
   }
 
   const rendered = capped.concat(uncapped)
+  const tierLines = rendered.map(m => ({ m, text: tierTitle(m) })).filter(x => x.text)
   const legendLines = []
   if (rendered.some(m => m.price_source === 'catalog')) legendLines.push('† catalog price, not in docs')
-  if (rendered.some(m => tierTitle(m))) legendLines.push('‡ tiered; hover the name for tiers')
+  if (tierLines.length) legendLines.push('‡ tiered prices are listed below')
   if (capped.some(m => m.cap_source === 'announcement')) legendLines.push('* cap announced by OpenCode on X, not in docs')
+  legendLines.push('A dash means no published price for this model.')
 
   function NameCell({ m }) {
-    const catalogTitle = m.price_source === 'catalog' ? 'Priced via the live catalog; not yet listed in the docs' : null
     const tier = tierTitle(m)
     const suffixes = []
-    if (m.price_source === 'catalog') suffixes.push({ char: '†', title: catalogTitle })
-    if (tier) suffixes.push({ char: '‡', title: tier })
+    if (m.price_source === 'catalog') suffixes.push({ char: '†' })
+    if (tier) suffixes.push({ char: '‡' })
     return jsxs('div', {
       className: 'flex min-w-0 items-center gap-1.5',
       children: [
         jsx('span', {
+          className: 'text-[0.75rem] font-medium text-foreground',
           style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-          title: m.name,
           children: m.name
         }),
         m.promo
-          ? jsx(Badge, { variant: 'warn', size: 'xs', title: m.promo, children: m.promo })
+          ? jsx(Badge, { variant: 'warn', size: 'xs', children: m.promo })
           : null,
         suffixes.map((s, i) => jsx('span', {
-          className: 'shrink-0 text-(--ui-text-quaternary)',
-          title: s.title,
+          className: 'shrink-0 text-(--ui-text-tertiary)',
           children: s.char
         }, i))
       ]
@@ -593,6 +594,7 @@ export function ModelsTable({ models, error, initialControls }) {
 
   function RowCell({ children, right, title }) {
     const props = {
+      role: 'cell',
       className: cn('py-1 text-[0.6875rem]', right ? 'text-right tabular-nums' : 'text-(--ui-text-secondary)'),
       children
     }
@@ -602,12 +604,12 @@ export function ModelsTable({ models, error, initialControls }) {
 
   function moneyCell(d) {
     const text = fmtUsd(d)
-    return text == null ? { right: true, title: NOT_PUBLISHED, children: DASH } : { right: true, children: text }
+    return { right: true, children: text == null ? DASH : text }
   }
 
   function reqCell(d) {
     const text = fmtInt(d)
-    return text == null ? { right: true, title: NOT_PUBLISHED, children: DASH } : { right: true, children: text }
+    return { right: true, children: text == null ? DASH : text }
   }
 
   function superMark(text) {
@@ -628,7 +630,7 @@ export function ModelsTable({ models, error, initialControls }) {
 
   function capCell(m) {
     if (m.monthly_usd == null) {
-      return { right: true, children: jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'No cap' }) }
+      return { right: true, children: jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'No cap' }) }
     }
     if (m.cap_source === 'announcement') {
       const source = (m.announcement && m.announcement.source) || ''
@@ -644,35 +646,29 @@ export function ModelsTable({ models, error, initialControls }) {
   function zdrCell(m) {
     const privacy = m.privacy
     if (!privacy) {
-      return { right: true, title: 'Not listed in the docs privacy table', children: DASH }
+      return { right: true, children: DASH }
     }
     const index = privacy.note_key ? noteIndex.get(privacy.note_key) : null
     const note = index ? notesByKey.get(privacy.note_key) : null
     const text = privacy.zdr ? 'None' : (ZDR_TEXT[privacy.retention] || privacy.retention || DASH)
-    const props = { right: true, children: note ? [text, superMark(String(index))] : text }
-    if (note) props.title = note.text
-    else if (privacy.zdr) props.title = 'Zero data retention'
-    return props
+    return { right: true, children: note ? [text, superMark(String(index))] : text }
   }
 
   function releaseCell(m) {
     const text = fmtReleaseDate(m.released)
-    return text == null ? { title: NO_REGISTRY_DATE, children: DASH } : { children: text }
+    return { children: text == null ? DASH : text }
   }
 
   function modelRow(m, index) {
-    const rowStyle = {
-      display: 'grid',
-      columnGap: '0.5rem',
-      gridTemplateColumns: gridTemplate,
-      borderBottom: '1px solid var(--ui-stroke-tertiary)'
-    }
     return jsxs('div', {
-      style: index % 2 === 1
-        ? { ...rowStyle, backgroundColor: 'var(--ui-bg-quaternary)' }
-        : rowStyle,
+      role: 'row',
+      className: cn(
+        'grid gap-x-2 border-b border-(--ui-stroke-tertiary)',
+        index % 2 === 1 && 'bg-(--ui-bg-quaternary)'
+      ),
+      style: { gridTemplateColumns: gridTemplate },
       children: [
-        jsx('div', { className: 'py-1', style: { minWidth: 0, overflow: 'hidden' }, children: jsx(NameCell, { m }) }),
+        jsx('div', { role: 'cell', className: 'py-1', style: { minWidth: 0, overflow: 'hidden' }, children: jsx(NameCell, { m }) }),
         jsx(RowCell, releaseCell(m)),
         jsx(RowCell, moneyCell(m.input)),
         jsx(RowCell, moneyCell(m.output)),
@@ -684,9 +680,10 @@ export function ModelsTable({ models, error, initialControls }) {
     }, m.id)
   }
 
-  const headerClass = 'py-1 font-medium tracking-wide text-(--ui-text-quaternary) uppercase'
+  const headerClass = 'py-1 font-medium tracking-wide text-(--ui-text-tertiary) uppercase'
   const headerStyle = { display: 'grid', columnGap: '0.5rem', gridTemplateColumns: gridTemplate, borderBottom: '1px solid var(--ui-stroke-secondary)' }
   const headerCell = (text, right) => jsx('div', {
+    role: 'columnheader',
     className: headerClass,
     style: right ? { fontSize: '0.625rem', textAlign: 'right' } : { fontSize: '0.625rem' },
     children: text
@@ -702,8 +699,8 @@ export function ModelsTable({ models, error, initialControls }) {
             className: 'flex items-baseline gap-2 text-[0.8125rem]',
             children: [
               jsx('span', { className: 'font-medium text-foreground', children: 'Models on Go' }),
-              jsx('span', { className: 'text-(--ui-text-quaternary)', children: payload.counts ? payload.counts.served : list.length }),
-              fetchedMs ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-quaternary)', children: ageText('updated', fetchedMs) }) : null
+              jsx('span', { className: 'text-(--ui-text-tertiary)', children: payload.counts ? payload.counts.served : list.length }),
+              fetchedMs ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: ageText('updated', fetchedMs) }) : null
             ]
           }),
           jsx(Button, {
@@ -714,19 +711,23 @@ export function ModelsTable({ models, error, initialControls }) {
           })
         ]
       }),
+      jsx('div', {
+        className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
+        children: 'Prices are per 1 million tokens. Cap is the monthly spend limit.'
+      }),
 
       (payload.promos || []).length
         ? jsx('div', {
             className: 'flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem]',
-            style: { color: 'var(--ui-orange)' },
             children: payload.promos.map(p => {
               const before = p.monthly_before_usd != null ? fmtCap(p.monthly_before_usd) : null
               const after = p.monthly_usd != null ? fmtCap(p.monthly_usd) : null
-              return jsx('span', {
-                className: 'cursor-pointer hover:underline',
+              return jsx(Button, {
+                variant: 'link',
+                size: 'inline',
                 title: 'Promo in the OpenCode Go docs: ' + payload.docs_url,
                 onClick: () => openExternal(payload.docs_url),
-                children: p.name + ' — ' + p.label + (before && after ? ' (' + before + ' → ' + after + ' cap)' : '')
+                children: p.name + ': ' + p.label + (before && after ? ' (cap ' + before + ' to ' + after + ')' : '')
               }, p.model_key)
             })
           })
@@ -735,61 +736,58 @@ export function ModelsTable({ models, error, initialControls }) {
       (payload.announcements || []).length
         ? jsx('div', {
             className: 'flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem]',
-            style: { color: 'var(--ui-orange)' },
-            children: payload.announcements.map(a => jsx('span', {
+            children: payload.announcements.map(a => jsx(Button, {
+              variant: 'link',
+              size: 'inline',
               title: a.source,
-              className: 'cursor-pointer hover:underline',
               onClick: () => openExternal(a.source),
-              children: a.name + ' — ' + a.note + ' (announced ' + (fmtCalendarDate(a.date) || a.date) + ')'
+              children: a.name + ': ' + a.note + ' (announced ' + (fmtCalendarDate(a.date) || a.date) + ')'
             }, a.model_key))
           })
         : null,
 
-      error
-        ? jsx('div', { className: 'text-[0.75rem] text-(--ui-red)', children: error })
-        : null,
+      error ? jsx(ErrorBanner, { children: error }) : null,
 
       list.length
         ? jsxs('div', {
             className: 'flex flex-wrap items-center gap-x-3 gap-y-1',
             children: [
               jsxs('div', {
-                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-quaternary)',
+                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-tertiary)',
                 children: [
-                  jsx('span', { children: rankLabel('Sort cost', costRank) }),
+                  jsx('span', { children: 'Sort by cost' }),
                   jsx(SegmentedControl, { options: COST_SORT_OPTIONS, value: costSort, onChange: setCostSort })
                 ]
               }),
               bothSorts
                 ? jsx('div', {
-                    className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-quaternary)',
+                    className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-tertiary)',
                     children: jsx(Button, {
                       variant: 'outline',
                       size: 'xs',
-                      title: 'Swap which sort leads',
-                      'aria-label': 'Swap which sort leads: ' + orderLabel,
+                      'aria-label': nextAria,
                       onClick: () => setLeader(prev => (prev === 'released' ? 'cost' : 'released')),
-                      children: orderLabel
+                      children: nextLabel
                     })
                   })
                 : null,
               jsxs('div', {
-                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-quaternary)',
+                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-tertiary)',
                 children: [
-                  jsx('span', { children: rankLabel('Sort released', releasedRank) }),
+                  jsx('span', { children: 'Sort by release date' }),
                   jsx(SegmentedControl, { options: RELEASED_SORT_OPTIONS, value: releasedSort, onChange: setReleasedSort })
                 ]
               }),
-              jsxs('div', {
-                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-quaternary)',
+              jsxs('label', {
+                className: 'flex items-center gap-1.5 text-[0.6875rem] text-(--ui-text-tertiary)',
                 children: [
                   jsx(Switch, {
                     checked: zdrOnly,
                     size: 'xs',
-                    'aria-label': 'Zero data retention models only',
+                    'aria-label': 'Only models that keep no data',
                     onCheckedChange: next => setZdrOnly(next === true)
                   }),
-                  jsx('span', { children: 'ZDR only' })
+                  jsx('span', { children: 'Only models that keep no data' })
                 ]
               }),
               jsx(SearchField, {
@@ -804,31 +802,35 @@ export function ModelsTable({ models, error, initialControls }) {
 
       nothingMatches
         ? jsx('div', {
-            className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
             children: 'No models match the current filters.'
           })
         : jsx('div', {
+            role: 'table',
+            'aria-label': 'OpenCode Go models',
             className: 'overflow-x-auto',
             children: jsxs('div', {
               style: { minWidth: tableMinWidth },
               children: [
                 jsxs('div', {
+                  role: 'row',
                   style: headerStyle,
                   children: [
                     headerCell('Model'),
                     headerCell('Released'),
-                    headerCell('In', true),
-                    headerCell('Out', true),
-                    headerCell('Cache', true),
-                    headerCell('Cap', true),
-                    headerCell('≈ Req/mo', true),
-                    headerCell('ZDR', true)
+                    headerCell('Input', true),
+                    headerCell('Output', true),
+                    headerCell('Cache read', true),
+                    headerCell('Monthly cap', true),
+                    headerCell('Requests a month (est.)', true),
+                    headerCell('Data kept', true)
                   ]
                 }),
                 capped.map((m, i) => modelRow(m, i)),
                 uncapped.length
                   ? jsx('div', {
-                      className: 'border-b border-(--ui-stroke-secondary) py-1.5 text-[0.625rem] font-medium tracking-wide text-(--ui-text-quaternary) uppercase',
+                      role: 'row',
+                      className: 'border-b border-(--ui-stroke-secondary) py-1.5 text-[0.625rem] font-medium tracking-wide text-(--ui-text-tertiary) uppercase',
                       children: 'Also served by Go, no published cap'
                     })
                   : null,
@@ -839,7 +841,7 @@ export function ModelsTable({ models, error, initialControls }) {
 
       unpriced.length
         ? jsx('div', {
-            className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
             title: unpriced.map(m => m.id).join(', '),
             children: 'Served, no published price: ' + unpriced.map(m => m.name).join(', ')
           })
@@ -847,40 +849,45 @@ export function ModelsTable({ models, error, initialControls }) {
 
       noteLines.length
         ? jsx('div', {
-            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-tertiary)',
             children: noteLines.map((n, i) => jsx('div', { children: (i + 1) + ' ' + n.label + ': ' + n.text }, n.key))
+          })
+        : null,
+
+      tierLines.length
+        ? jsx('div', {
+            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-tertiary)',
+            children: tierLines.map(({ m, text }) => jsx('div', { children: m.name + ' tiers: ' + text }, m.id))
           })
         : null,
 
       legendLines.length
         ? jsx('div', {
-            className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-tertiary)',
             children: legendLines.map((line, i) => jsx('div', { children: line }, i))
           })
         : null,
 
       (payload.plan && payload.plan.notes && payload.plan.notes.length)
         ? jsx('div', {
-            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-quaternary)',
+            className: 'flex flex-col gap-1 text-[0.6875rem] text-(--ui-text-tertiary)',
             children: payload.plan.notes.map((n, i) => jsxs('div', { children: [jsx('strong', { children: n.name + ':' }), ' ', n.text] }, i))
           })
         : null,
 
       jsxs('div', {
-        className: 'flex flex-col gap-1 text-[0.625rem] text-(--ui-text-quaternary)',
+        className: 'flex flex-col gap-1 text-[0.625rem] text-(--ui-text-tertiary)',
         children: [
           jsx('div', {
-            children: (payload.sources && payload.sources.api
-              ? 'Prices, caps, ZDR: OpenCode Go list + live catalog. '
-              : 'Prices and caps: OpenCode Go docs + live catalog. ')
+            children: 'Prices from OpenCode\'s docs and live catalog. '
               + (payload.counts ? payload.counts.catalog_mismatch + ' of ' + payload.counts.served + ' prices differ.' : '')
           }),
           payload.plan && (payload.plan.five_hour_share != null || payload.plan.weekly_share != null)
             ? jsx('div', {
-                children: 'Window share rules: '
-                  + (payload.plan.five_hour_share != null ? '5-hour = ' + Math.round(payload.plan.five_hour_share * 100) + '% of the monthly cap' : '')
+                children: 'Window limits: '
+                  + (payload.plan.five_hour_share != null ? '5-hour cap is ' + Math.round(payload.plan.five_hour_share * 100) + '% of the monthly cap' : '')
                   + (payload.plan.five_hour_share != null && payload.plan.weekly_share != null ? '; ' : '')
-                  + (payload.plan.weekly_share != null ? 'weekly = ' + Math.round(payload.plan.weekly_share * 100) + '%' : '')
+                  + (payload.plan.weekly_share != null ? 'weekly cap is ' + Math.round(payload.plan.weekly_share * 100) + '%' : '')
                   + '.'
               })
             : null,
@@ -904,7 +911,7 @@ function KeyBlock({ k, now, settings, position }) {
   const foldable = Boolean(k.benched)
   const open = !foldable || unfolded[id] === true
   const used = wins.length
-    ? wins.map(w => (w.used_percent == null ? '—' : String(Math.round(w.used_percent)))).join('/') + '%'
+    ? 'Used: ' + wins.map(w => w.label + ' ' + (w.used_percent == null ? '—' : Math.round(w.used_percent) + '%')).join(', ')
     : null
 
   const head = [
@@ -919,16 +926,15 @@ function KeyBlock({ k, now, settings, position }) {
       : null,
     !open && used
       ? jsx('span', {
-          className: 'text-[0.6875rem] text-(--ui-text-quaternary)',
-          title: 'Share of each window used: 5-hour / weekly / monthly',
+          className: 'text-[0.6875rem] text-(--ui-text-tertiary)',
           children: used
         }, 'used')
       : null,
     showRaw && raw
-      ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-quaternary)', children: raw }, 'raw')
+      ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: raw }, 'raw')
       : null,
     showRaw && source
-      ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-quaternary)', children: source }, 'src')
+      ? jsx('span', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: source }, 'src')
       : null,
     poolNote
       ? jsx(Badge, { variant: 'warn', size: 'xs', title: poolTitle || undefined, children: poolNote }, 'pool')
@@ -944,13 +950,11 @@ function KeyBlock({ k, now, settings, position }) {
             size: 'xs',
             className: 'self-start',
             'aria-expanded': open,
-            title: [raw, source, poolTitle, open ? 'fold this key' : 'unfold this key'].filter(Boolean).join(' · ') || undefined,
             onClick: () => $unfoldedKeys.set({ ...$unfoldedKeys.get(), [id]: !open }),
             children: jsx('span', { className: 'flex flex-wrap items-center gap-2', children: head })
           })
         : jsx('div', {
             className: 'flex flex-wrap items-center gap-2',
-            title: [raw, source, poolTitle].filter(Boolean).join(' · ') || undefined,
             children: head
           }),
       open
@@ -1506,7 +1510,7 @@ function registerOpencodeUsage(ctx) {
       area: PALETTE_AREA,
       data: {
         id: 'usageKit.open',
-        label: 'Usage Kit: Open usage & settings',
+        label: 'Usage Kit: Open usage and settings',
         keywords: [
           'usage', 'kit', 'opencode', 'go', 'deepseek', 'session', 'quota', 'limits', 'settings',
           'DeepSeek Rate', 'deepseek-rate', 'OpenCode Go Usage', 'opencode-usage', 'Session Usage', 'session-usage'
