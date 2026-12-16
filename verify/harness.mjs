@@ -1,6 +1,7 @@
 // Offline harness for Usage Kit (desktop/plugin.js): real file import, stub SDK,
 // v1.0.4 runtime-loader import scanner, hook-count oracle + mutant proof,
-// 192-hour UTC peak-tier sweep, and full ctx.rest contract checks.
+// 192-hour UTC peak-tier sweep, and full non-transport behavioral suite ported
+// from 21c2a78 plus v2/v3 REST, Settings, migration, update-nudge, and Deer mode checks.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -272,7 +273,7 @@ function captureCtx({ restHandler, initialStorage = {} } = {}) {
       writeClipboard: text => { copied.push(text); return Promise.resolve(true) }
     },
     storage: {
-      get: (k, f) => {
+      get(k, f) {
         storageGets.push({ key: k, hasFallback: arguments.length >= 2 })
         return store.has(k) ? store.get(k) : f
       },
@@ -291,10 +292,6 @@ function captureCtx({ restHandler, initialStorage = {} } = {}) {
         }
       }
     }
-  }
-  ctx.storage.get = function (k, f) {
-    storageGets.push({ key: k, hasFallback: arguments.length >= 2 })
-    return store.has(k) ? store.get(k) : f
   }
   return {
     ctx, contributions, disposers, opened, copied, restCalls, store, storageGets,
@@ -417,7 +414,7 @@ function makeModelsPayload(now) {
     promos: [
       { model_key: 'alpha-1', name: 'Alpha 1', label: '2x · Ends Dec 31', monthly_usd: 120, monthly_before_usd: 60 }
     ],
-    counts: { served: 4, with_caps: 2, catalog_mismatch: 1, price_from_catalog: 1 },
+    counts: { served: 6, with_caps: 3, catalog_mismatch: 1, price_from_catalog: 1 },
     models: [
       {
         id: 'alpha-1', name: 'Alpha 1', input: 0.4, output: 1.6, cache_read: 0.04,
@@ -429,15 +426,31 @@ function makeModelsPayload(now) {
       },
       {
         id: 'beta-2', name: 'Beta 2', input: 0.2, output: 0.8, cache_read: 0.02,
-        monthly_usd: 60, cap_source: 'announcement',
-        announcement: { note: 'Stealth $60 cap', source: 'https://x.com/opencode/status/1', date: '2026-09-04', cap_usd: 60 },
+        monthly_usd: 100, cap_source: 'announcement',
+        announcement: { note: 'Stealth $100 cap', source: 'https://x.com/opencode/status/1', date: '2026-09-04', cap_usd: 100 },
         req_month: 4000, released: '2026-06-01', promo: null, in_docs: false,
         price_source: 'catalog', price_check: 'differs',
         privacy: { training: 'used', retention: '30 days', zdr: false, note_key: null },
         tiers: []
       },
       {
+        id: 'epsilon-docs', name: 'Epsilon Docs', input: 0.2, output: 0.9, cache_read: 0.02,
+        monthly_usd: 60, cap_source: 'docs',
+        req_month: 1500, released: '2025-11-10', promo: null, in_docs: true,
+        price_source: 'docs', price_check: 'match',
+        privacy: { training: 'used', retention: 'Not ZDR', zdr: false, note_key: null },
+        tiers: []
+      },
+      {
         id: 'gamma-3', name: 'Gamma 3', input: 0.1, output: 0.3, cache_read: null,
+        monthly_usd: null, cap_source: null, req_month: null, released: '2026-09-21', promo: null,
+        in_docs: true, price_source: 'api', price_check: null,
+        privacy: { training: 'not_used', retention: '0 days', zdr: true, note_key: null },
+        announcement: { note: 'Free for one week', source: 'https://x.com/opencode/status/2', date: '2026-09-21', cap_usd: null },
+        tiers: []
+      },
+      {
+        id: 'zeta-null-privacy', name: 'Zeta Null Privacy', input: 0.5, output: 1.5, cache_read: 0.05,
         monthly_usd: null, cap_source: null, req_month: null, released: null, promo: null,
         in_docs: true, price_source: 'api', price_check: null,
         privacy: null, tiers: []
@@ -450,10 +463,12 @@ function makeModelsPayload(now) {
       }
     ],
     announcements: [
-      { model_key: 'beta-2', name: 'Beta 2', note: 'Stealth $60 cap', source: 'https://x.com/opencode/status/1', date: '2026-09-04', cap_usd: 60 }
+      { model_key: 'beta-2', name: 'Beta 2', note: 'Stealth $100 cap', source: 'https://x.com/opencode/status/1', date: '2026-09-04', cap_usd: 100 },
+      { model_key: 'gamma-3', name: 'Gamma 3', note: 'Free for one week', source: 'https://x.com/opencode/status/2', date: '2026-09-21', cap_usd: null }
     ],
     privacy_notes: [
-      { key: 'alpha', label: 'Alpha 1', text: 'Zero data retention guaranteed.' }
+      { key: 'alpha', label: 'Alpha 1', text: 'Zero data retention guaranteed.' },
+      { key: 'unused-note', label: 'Unused', text: 'Should never render.' }
     ],
     docs_only: [],
     sources: { api: true, api_keyed: true, docs: true, catalog: true, catalog_age_s: 12.0 },
@@ -461,7 +476,7 @@ function makeModelsPayload(now) {
   }
 }
 
-// ---- tests ------------------------------------------------------------------
+// ---- 1. Static & v1.0.4 loader admission ------------------------------------
 
 async function testStaticAndLoaderContract() {
   const { mod, source, ns } = await loadPlugin()
@@ -472,12 +487,12 @@ async function testStaticAndLoaderContract() {
   check('loader: rewriteSpecifiers rewrites react', rewritten.includes("'blob:react'"))
   check('loader: rewriteSpecifiers rewrites react/jsx-runtime', rewritten.includes("'blob:jsx-runtime'"))
 
-  // Verify F4 codeRanges ignores from-like text inside strings/comments
+  // F4: codeRanges ignores import-like text inside strings/comments
   const fakeWithString = "import { atom } from '@hermes/plugin-sdk'\nconst s = \"copy from 'other-pkg'\""
   check('loader: codeRanges ignores import-like text inside string', unsupportedImports(fakeWithString).length === 0)
   check('loader: codeRanges rejects real unsupported import', unsupportedImports("import x from 'evil-pkg'").includes('evil-pkg'))
 
-  // Guard: no import-like syntax (`from '...'` / `import '...'`) inside any string literal
+  // Guard: no import-like syntax (`from '...'` / `import '...'`) inside string literals
   const naiveImportRe = /(?:from\s*|import\s*\(\s*|import\s+)(['"])([^'"]+)\1/
   const stringLitRe = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g
   let bareFromHits = 0
@@ -492,19 +507,21 @@ async function testStaticAndLoaderContract() {
   const keyHits = [...source.matchAll(keyInPropsRe)]
   check('static: zero key-in-props jsx() calls (F6)', keyHits.length === 0, 'hits=' + keyHits.length)
 
-  // Guard: no shell.exec anywhere in desktop/plugin.js
+  check('static: zero window.open calls', !/\bwindow\.open\b/.test(source))
   check('static: zero shell.exec references', !source.includes('shell.exec'))
   check('static: zero __HERMES_SCRIPTS__ tokens', !source.includes('__HERMES_SCRIPTS__'))
 
-  // Guard: proof console.error line is the last statement of register()
   const regIdx = source.lastIndexOf('register(ctx)')
   const regBody = source.slice(regIdx)
   check('static: proof console.error line is last statement of register()',
     /console\.error\('\[plugins\] usage-kit loaded v' \+ VERSION\)\s*\}\s*\}\s*$/.test(regBody))
 
   check('export: plugin id is usage-kit', mod.id === 'usage-kit')
+  check('export: register is a function', typeof mod.register === 'function')
   check('export: VERSION is semver', /^\d+\.\d+\.\d+/.test(ns.VERSION))
 }
+
+// ---- 2. DeepSeek Rate (ported + v2/v3 checks) -------------------------------
 
 async function testDeepseekRate() {
   resetHostState()
@@ -520,7 +537,7 @@ async function testDeepseekRate() {
         return { ok: true }
       }
     })
-    sdk.setRpc(async (method) => {
+    sdk.setRpc(async method => {
       if (method === 'session.stats') return { model: 'deepseek/deepseek-v4', total_tokens: 100 }
       return {}
     })
@@ -532,11 +549,16 @@ async function testDeepseekRate() {
 
     const dsContrib = contributions.find(c => c.id === 'deepseek-chip')
     check('deepseek: chip registered in statusBar.right', Boolean(dsContrib && dsContrib.area === 'statusBar.right'))
+    check('deepseek: chip render is a function', typeof dsContrib.render === 'function')
+
+    const tickTimers = timers.filter(t => t.ms === 20000)
+    const pollTimers = timers.filter(t => t.ms === 10000)
+    check('deepseek: arms exactly one 20s tick', tickTimers.length === 1)
+    check('deepseek: arms one 10s focused-session poll', pollTimers.length === 1)
+    const tickTimer = tickTimers[0]
+    const pollTimer = pollTimers[0]
 
     // 192-hour UTC sweep against independent oracle
-    const tickTimer = timers.find(t => t.ms === 20000)
-    check('deepseek: 20s tick timer armed', Boolean(tickTimer))
-
     sdk.host.state.model.set('deepseek/deepseek-v4')
     sdk.host.state.focusedSessionId.set(null)
     let sweepOk = 0
@@ -558,31 +580,127 @@ async function testDeepseekRate() {
       }
     }
     check('deepseek: 192-hour UTC sweep matches oracle (TZ=' + (process.env.TZ || 'default') + ')', sweepOk === 192, sweepOk + '/192')
-    check('deepseek: hook count constant across all 192 renders', hookCounts.size === 1, [...hookCounts].join(','))
 
-    // Non-DeepSeek model -> neutral 'none' variant
-    Date.now = () => Date.UTC(2026, 8, 15, 2, 0) // Tuesday peak
+    // Exact boundary instants (00:59 off, 01:00 peak, 03:59 peak, 04:00 off, 05:59 off, 06:00 peak, 09:59 peak, 10:00 off)
+    for (const [h, min, want] of [[0, 59, 'Off-peak'], [1, 0, 'Peak 2×'], [3, 59, 'Peak 2×'], [4, 0, 'Off-peak'], [5, 59, 'Off-peak'], [6, 0, 'Peak 2×'], [9, 59, 'Peak 2×'], [10, 0, 'Off-peak']]) {
+      Date.now = () => Date.UTC(2026, 8, 15, h, min)
+      tickTimer.fn()
+      const out = render(dsContrib.render)
+      check(`deepseek boundary Tue ${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')} UTC -> ${want}`, out.text.includes(want), out.text)
+    }
+
+    // Neutral vs success vs warn + picker fallback
+    Date.now = () => Date.UTC(2026, 8, 15, 12, 0) // Tue off-peak
     tickTimer.fn()
+    sdk.host.state.focusedSessionId.set(null)
     sdk.host.state.model.set('anthropic/claude-sonnet')
-    const neutralOut = render(dsContrib.render)
-    check('deepseek: non-DeepSeek model uses neutral variant', primOf(neutralOut, 'Badge')[0]?.props.variant === 'none')
-    check('deepseek: hook count unchanged on neutral render', hookCounts.has(neutralOut.hooks))
-
-    // Weekend tooltip copy
-    Date.now = () => Date.UTC(2026, 8, 19, 2, 0) // Saturday UTC
+    check('deepseek: non-DeepSeek session renders neutral', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'none')
+    sdk.host.state.model.set('deepseek/deepseek-v4')
+    check('deepseek: picker atom colours a draft session with no report', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'success')
+    Date.now = () => Date.UTC(2026, 8, 15, 2, 0) // Tue peak
     tickTimer.fn()
-    const wkndOut = render(dsContrib.render)
-    check('deepseek: weekend tooltip drops window list', /off-peak all weekend/i.test(primOf(wkndOut, 'Tip')[0]?.props.label || ''))
+    check('deepseek: DeepSeek session renders warn at peak', primOf(render(dsContrib.render), 'Badge')[0]?.props.variant === 'warn')
 
-    // Toggle off via settings -> returns null, hook count unchanged
+    // Canonical session.stats poll vs legacy session.usage fallback
+    Date.now = () => Date.UTC(2026, 8, 15, 12, 0) // off-peak
+    tickTimer.fn()
+    for (const mode of ['canonical', 'legacy']) {
+      const m = await loadPlugin()
+      const c = captureCtx({ restHandler: async () => ({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }) })
+      sdk.requests.length = 0
+      let modelResp = 'deepseek/deepseek-v4'
+      sdk.setRpc(async (method) => {
+        if (method === 'session.stats') {
+          if (mode === 'legacy') throw new Error('unknown method')
+          return { model: modelResp, total_tokens: 10 }
+        }
+        if (method === 'session.usage') return { model: modelResp, total_tokens: 10 }
+        return {}
+      })
+      sdk.host.state.model.set('')
+      sdk.host.state.focusedSessionId.set('ds-' + mode)
+      m.mod.register(c.ctx)
+      await settle()
+      const chip = c.contributions.find(x => x.id === 'deepseek-chip')
+      const variant = () => primOf(render(chip.render), 'Badge')[0]?.props.variant
+      check(mode + ' poll: DeepSeek session colored without live frame', variant() === 'success', String(variant()))
+
+      // Non-DeepSeek polled session stays neutral even when picker says DeepSeek
+      modelResp = 'anthropic/claude-sonnet'
+      sdk.host.state.model.set('deepseek/deepseek-v4')
+      await timers.filter(t => t.ms === 10000).at(-1).fn()
+      await settle()
+      check(mode + ' poll: non-DeepSeek session stays neutral over a DeepSeek picker', variant() === 'none', String(variant()))
+
+      if (mode === 'canonical') {
+        check('canonical poll: session_id sent to session.stats',
+          sdk.requests.some(r => r.method === 'session.stats' && r.params?.session_id === 'ds-canonical'))
+        check('canonical poll: no legacy round-trip', !sdk.requests.some(r => r.method === 'session.usage'))
+      } else {
+        const statsCount = sdk.requests.filter(r => r.method === 'session.stats').length
+        await timers.filter(t => t.ms === 10000).at(-1).fn()
+        await settle()
+        check('legacy poll: working method cached (no repeat session.stats)',
+          sdk.requests.filter(r => r.method === 'session.stats').length === statsCount)
+      }
+      c.disposers.forEach(d => d())
+    }
+
+    // Overlapping DeepSeek poll race: stale slower reply cannot overwrite newer reply
+    {
+      // Filter out session-usage's own session.stats call by starting with enableSession=false
+      const m = await loadPlugin()
+      const c = captureCtx({
+        initialStorage: { settings_v2: { enableSession: false }, migrated_v1: true },
+        restHandler: async () => ({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } })
+      })
+      const pending = []
+      sdk.setRpc(method => {
+        if (method === 'session.stats') return new Promise(resolve => pending.push(resolve))
+        return Promise.resolve({})
+      })
+      sdk.host.state.model.set('')
+      sdk.host.state.focusedSessionId.set('ds-race')
+      m.mod.register(c.ctx)
+      await settle(4)
+      const dsPoll = timers.filter(t => t.ms === 10000).at(-1)
+      void dsPoll.fn()
+      await settle(4)
+      check('overlapping deepseek poll starts two stats requests', pending.length >= 2, 'len=' + pending.length)
+      pending.at(-1)({ model: 'deepseek/deepseek-v4', total_tokens: 10 })
+      await settle()
+      const chip = c.contributions.find(x => x.id === 'deepseek-chip')
+      check('overlapping deepseek poll renders newer reply', primOf(render(chip.render), 'Badge')[0]?.props.variant === 'success')
+      pending[0]({ model: 'anthropic/claude-sonnet', total_tokens: 10 })
+      await settle()
+      check('stale deepseek reply cannot overwrite newer polled model', primOf(render(chip.render), 'Badge')[0]?.props.variant === 'success')
+      c.disposers.forEach(d => d())
+    }
+
+    // Weekend & viewer-zone peak tooltips
+    Date.now = () => Date.UTC(2026, 8, 19, 2, 0) // Sat UTC
+    tickTimer.fn()
+    const wkndTip = primOf(render(dsContrib.render), 'Tip')[0]?.props.label || ''
+    check('deepseek: weekend tooltip says off-peak all weekend', /off-peak all weekend/i.test(wkndTip), wkndTip)
+
+    Date.now = () => Date.UTC(2026, 8, 15, 2, 0) // Tue 02:00 UTC (peak)
+    tickTimer.fn()
+    const peakTip = primOf(render(dsContrib.render), 'Tip')[0]?.props.label || ''
+    const midnight = Date.UTC(2026, 8, 15)
+    const fmtH = h => new Intl.DateTimeFormat(undefined, { hour: 'numeric', hour12: true }).format(new Date(midnight + h * 3600000))
+    const wantWindow = `${fmtH(1)}-${fmtH(4)} and ${fmtH(6)}-${fmtH(10)}`
+    check('deepseek: peak tooltip names windows in viewer zone', peakTip.includes(wantWindow), `want "${wantWindow}" in "${peakTip}"`)
+    check('deepseek: peak tooltip says "your time" with no fixed offset', peakTip.includes('your time') && !/UTC[+-]\d|GMT[+-]\d/.test(peakTip))
+
+    // Feature toggle off hides chip & preserves hook count
     const pageContrib = contributions.find(c => c.id === 'page')
-    const pageOut = render(pageContrib.render)
-    const dsSwitch = primOf(pageOut, 'Switch').find(p => p.props['aria-label'] === 'DeepSeek peak-rate status chip')
+    const dsSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'DeepSeek peak-rate status chip')
     check('settings: DeepSeek feature switch present', Boolean(dsSwitch))
     dsSwitch.props.onCheckedChange(false)
     const hiddenOut = render(dsContrib.render)
+    hookCounts.add(hiddenOut.hooks)
     check('deepseek: disabled via Settings hides chip', hiddenOut.prims.length === 0 && hiddenOut.text === '')
-    check('deepseek: hook count unchanged when disabled', hookCounts.has(hiddenOut.hooks))
+    check('deepseek: useValue hook count never changes across all transitions', hookCounts.size === 1, [...hookCounts].join(','))
 
     disposers.forEach(d => d())
     check('dispose: clears all timers', timers.every(t => clearedTimers.has(t.id)))
@@ -592,6 +710,8 @@ async function testDeepseekRate() {
     restoreTimers()
   }
 }
+
+// ---- 3. Session Usage (ported + v2/v3 checks) -------------------------------
 
 async function testSessionUsage() {
   resetHostState()
@@ -604,100 +724,255 @@ async function testSessionUsage() {
     const nowPeak = Date.UTC(2026, 8, 15, 2, 0) // Tue 02:00 UTC (peak)
     const nowOff = Date.UTC(2026, 8, 15, 12, 0) // Tue 12:00 UTC (off-peak)
 
-    // accumulate unit contracts
+    // mergeUsage full contract (all 10 cases from v1 harness + F3)
+    const m1 = mergeUsage({ input: 500, total: 800, cache_hit_pct: 80 }, { input: 200, total: 400, cache_hit_pct: 25 })
+    check('mergeUsage keeps larger counter from out-of-order live frame', m1.input === 500 && m1.total === 800)
+    check('mergeUsage takes latest cache-hit ratio, not max', m1.cache_hit_pct === 25)
+    const m2 = mergeUsage({ input: 500, total: 800 }, { input: 900, total: 1200 })
+    check('mergeUsage takes newer, larger live counter', m2.input === 900 && m2.total === 1200)
+    const m3 = mergeUsage({ total: 1000, context_used: 90000, context_percent: 70, compressions: 0 }, { total: 1100, context_used: 30000, context_percent: 23, compressions: 1 })
+    check('mergeUsage lets context drop after compression', m3.context_used === 30000 && m3.context_percent === 23 && m3.compressions === 1)
+    const m4 = mergeUsage({ total: 1100, context_used: 30000, context_percent: 23, compressions: 1 }, { total: 1000, context_used: 90000, context_percent: 70, compressions: 0 })
+    check('mergeUsage rejects context from stale pre-compression frame', m4.context_used === 30000 && m4.context_percent === 23)
+    const m5 = mergeUsage({ total: 1000, context_used: 40000, context_percent: 30, compressions: 1 }, { total: 1000, context_used: 45000, context_percent: 35, compressions: 1 })
+    check('mergeUsage takes arriving context on ordering tie', m5.context_used === 45000)
+    const m6 = mergeUsage({ total: 1000, context_used: 45000, context_percent: 35, compressions: 1 }, { total: 800, context_used: 20000, context_percent: 15, compressions: 1 })
+    check('mergeUsage rejects older context within compression epoch', m6.context_used === 45000)
+    const m7 = mergeUsage(null, { total: 500, context_used: 12000, context_percent: 10 })
+    check('mergeUsage takes context without existing snapshot', m7.context_used === 12000)
+    const m8 = mergeUsage({ total: 500, context_used: 12000, context_percent: 10 }, { total: 600 })
+    check('mergeUsage keeps context when incoming sample is absent', m8.context_used === 12000)
+    const m9 = mergeUsage({ total: 500, context_used: 12000, context_percent: 10 }, { total: 600, context_used: NaN, context_percent: Infinity })
+    check('mergeUsage ignores non-finite context gauges', m9.context_used === 12000 && m9.context_percent === 10)
+    const m10 = mergeUsage({ model: 'polled-model', provider: 'opencode-go', total: 500 }, { model: 'live-model', provider: 'other', total: 700 })
+    check('mergeUsage: polled model/provider authoritative over live focusedUsage (F3)', m10.model === 'polled-model' && m10.provider === 'opencode-go')
+
+    // accumulate full contract (all 7 cases from v1 harness + peak + date-only)
     const rates = { model: 'deepseek-v4', provider: 'opencode-go', input: 1, output: 2, cache_read: 0.1 }
-    const s1 = accumulate(null, { prompt: 1000000, output: 500000, cache_hit_pct: 50 }, rates, nowOff, 'deepseek-v4')
-    check('session: off-peak cost math exact', Math.abs(s1.usd - (0.5 * 1 + 0.5 * 0.1 + 0.5 * 2)) < 1e-9, String(s1.usd))
-    check('session: off-peak flag false', s1.peak === false && s1.tierApplies === true)
+    const a1 = accumulate(null, { prompt: 1000000, output: 500000, cache_hit_pct: 50 }, rates, nowOff, 'deepseek-v4')
+    check('accumulate off-peak math exact', Math.abs(a1.usd - 1.55) < 1e-9, String(a1.usd))
+    const aFlip = accumulate(a1, { prompt: 1000000, output: 500000, cache_hit_pct: 90 }, rates, nowOff, 'deepseek-v4')
+    check('accumulate ratio-only flips never re-charge prompt tokens', Math.abs(aFlip.usd - a1.usd) < 1e-9)
+    const aSplit = accumulate(a1, { prompt: 2000000, output: 500000, cache_hit_pct: 100 }, rates, nowOff, 'deepseek-v4')
+    check('accumulate splits only new prompt tokens at current ratio', Math.abs(aSplit.usd - (a1.usd + 0.1)) < 1e-9, String(aSplit.usd))
+    const aReset = accumulate(aSplit, { prompt: 1000000, output: 500000, cache_hit_pct: 100 }, rates, nowOff, 'deepseek-v4')
+    check('accumulate re-baselines reset counter and charges post-reset prompt at current ratio', Math.abs(aReset.usd - (aSplit.usd + 0.1)) < 1e-9, String(aReset.usd))
+    const legacyState = { miss: 500000, cacheRead: 500000, output: 0, usd: 0.55 }
+    const aLegacy = accumulate(legacyState, { prompt: 1000000, output: 0, cache_hit_pct: 0 }, rates, nowOff, 'deepseek-v4')
+    check('accumulate uses legacy charged split as prompt baseline', Math.abs(aLegacy.usd - 0.55) < 1e-9)
+    const aPeak = accumulate(a1, { prompt: 2000000, output: 500000, cache_hit_pct: 0 }, rates, nowPeak, 'deepseek-v4')
+    check('accumulate prices only forward delta at 2x peak', Math.abs(aPeak.usd - (a1.usd + 2.0)) < 1e-9 && aPeak.peak === true)
+    const aMismatch = accumulate(aPeak, { prompt: 3000000, output: 0 }, rates, nowPeak, 'other-model')
+    check('accumulate refuses to price sample whose model differs from loaded card', aMismatch === aPeak)
+    const aDateOnly = accumulate(null, { prompt: 1000000, output: 1000000 }, { model: 'x', released: '2026-09-22' }, nowOff, 'x')
+    check('accumulate date-only rates return null', aDateOnly === null)
 
-    const s2 = accumulate(s1, { prompt: 2000000, output: 500000, cache_hit_pct: 0 }, rates, nowPeak, 'deepseek-v4')
-    check('session: incremental peak 2x only prices new tokens', Math.abs(s2.usd - (s1.usd + 2.0)) < 1e-9, String(s2.usd))
-    check('session: peak flag true during peak', s2.peak === true)
-
-    // Model mismatch skips update
-    const mismatch = accumulate(s2, { prompt: 3000000, output: 0 }, rates, nowPeak, 'other-model')
-    check('session: model mismatch preserves previous estimate', mismatch === s2)
-
-    // Date-only rates must not price
-    const dateOnly = accumulate(null, { prompt: 1000000, output: 1000000 }, { model: 'x', released: '2026-09-22' }, nowOff, 'x')
-    check('session: date-only rates do not accumulate cost', dateOnly === null)
-
-    // mergeUsage: polled model wins over opportunistic live focusedUsage.model (F3)
-    const merged = mergeUsage({ model: 'polled-model', provider: 'opencode-go', total: 500 }, { model: 'live-model', total: 700 })
-    check('session: polled model is authoritative over live focusedUsage (F3)', merged.model === 'polled-model' && merged.total === 700)
-
-    // Release date viewer-clock rendering
-    const panelDated = render(SessionPanel, {
-      u: { model: 'dated-model', total: 1000, input: 800, output: 200, calls: 1 },
-      est: null,
-      error: null,
-      pollError: null,
-      rates: { ok: true, model: 'dated-model', released: '2026-09-22' }
+    // SessionPanel rendering cases
+    const panelOff = render(SessionPanel, {
+      u: { model: 'deepseek-v4', input: 1000000, output: 500000, total: 1500000, calls: 3, cache_hit_pct: 50, context_percent: 42 },
+      est: a1, error: null, pollError: null, rates: { ...rates, released: null }
     })
-    check('session: release date rendered in viewer timezone', panelDated.text.includes(viewerDateLabel('2026-09-22')), panelDated.text)
-    check('session: date-only panel hides rate block', !panelDated.text.includes('Rates per 1M tokens'))
+    check('session panel lists input/output/cost rows',
+      panelOff.text.includes('Input tokens') && panelOff.text.includes('Output tokens') && panelOff.text.includes('Session cost (est.)'))
+    check('session panel labels Released row', panelOff.text.includes('Released'))
+    check('session panel with no registry date explains the dash', panelOff.titles.some(t => /no release date/i.test(t)))
+    check('session panel shows off-peak rates block caption', panelOff.text.includes('Rates per 1M tokens'))
+    check('session panel rate line has three labelled amounts',
+      panelOff.text.includes('in $1.00') && panelOff.text.includes('out $2.00') && panelOff.text.includes('cache $0.10'), panelOff.text)
+    check('session rates block is not one crowded label/value row',
+      !panelOff.text.includes('in / out / cache'))
 
-    // F7: pollError renders visibly in empty AND populated SessionPanel
+    const panelPeak = render(SessionPanel, {
+      u: { model: 'deepseek-v4', input: 2000000, output: 500000, total: 2500000, calls: 4 },
+      est: aPeak, error: null, pollError: null, rates: { ...rates, released: '2026-09-22' }
+    })
+    check('session peak panel labels block as peak rates', panelPeak.text.includes('Peak rates per 1M tokens (2×)'))
+    check('session peak panel doubles all three rates',
+      panelPeak.text.includes('in $2.00') && panelPeak.text.includes('out $4.00') && panelPeak.text.includes('cache $0.20'), panelPeak.text)
+    check('session dated+priced model shows viewer-zone date and rates',
+      panelPeak.text.includes(viewerDateLabel('2026-09-22')) && panelPeak.text.includes('Peak rates per 1M tokens'))
+
+    const panelEmpty = render(SessionPanel, {
+      u: {}, est: null, error: null, pollError: null, rates: { ...rates, released: '2026-09-22' }
+    })
+    check('session empty-state panel shows no-turns message', panelEmpty.text.includes('No turns yet in this session'))
+    check('session empty-state panel shows rate block', panelEmpty.text.includes('Rates per 1M tokens'))
+    check('session empty-state popover has no duplicated This session line', (panelEmpty.text.match(/This session/g) || []).length === 1)
+    check('session empty-state popover has no duplicated No turns line', (panelEmpty.text.match(/No turns yet/g) || []).length === 1)
+
+    const panelDateOnly = render(SessionPanel, {
+      u: { model: 'dated-model', total: 1000, input: 800, output: 200, calls: 1 },
+      est: null, error: null, pollError: null, rates: { ok: true, model: 'dated-model', released: '2026-09-22' }
+    })
+    check('session date-only renders viewer-zone date', panelDateOnly.text.includes(viewerDateLabel('2026-09-22')))
+    check('session date-only never renders rates block', !panelDateOnly.text.includes('Rates per 1M tokens'))
+    check('session date-only never renders dashed rates', !panelDateOnly.text.includes('in —'))
+    check('session date-only renders with no error', !panelDateOnly.err)
+
     const panelPollErrEmpty = render(SessionPanel, {
       u: {}, est: null, error: null, pollError: 'gateway disconnected', rates: null
     })
-    check('session: F7 empty panel shows poll error reason',
-      panelPollErrEmpty.text.includes('This session') && panelPollErrEmpty.text.includes('gateway disconnected'),
-      panelPollErrEmpty.text)
+    check('session F7 empty panel shows poll error reason',
+      panelPollErrEmpty.text.includes('This session') && panelPollErrEmpty.text.includes('gateway disconnected'))
 
-    // Full registration with ctx.rest('/price')
-    const priceCalls = []
-    let failRpc = false
-    const { ctx, contributions, disposers } = captureCtx({
-      restHandler: async p => {
-        if (p === '/meta') return { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
-        if (p.startsWith('/price')) {
-          priceCalls.push(p)
-          return { ok: true, model: 'deepseek-v4', provider: 'opencode-go', input: 1, output: 2, cache_read: 0.1, released: '2026-09-22' }
+    // Provider pricing & cache TTL & error recovery over ctx.rest('/price')
+    {
+      const m = await loadPlugin()
+      const priceCalls = []
+      let priceMode = 'normal'
+      let failRpc = false
+      let statsResp = {
+        model: 'shared-model', provider: 'prov-alpha',
+        input_tokens: 1000000, prompt_tokens: 1000000, output_tokens: 0,
+        cache_read_tokens: 0, total_tokens: 1000000, api_calls: 1
+      }
+      const c = captureCtx({
+        restHandler: async p => {
+          if (p === '/meta') return { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } }
+          if (p.startsWith('/price')) {
+            priceCalls.push(p)
+            if (priceMode === 'fail-beta' && p.includes('prov-beta')) return { ok: false, error: 'beta lookup failed' }
+            if (priceMode === 'aged-alpha' && p.includes('prov-alpha')) return { ok: true, model: 'shared-model', provider: 'prov-alpha', input: 4, output: 4, cache_read: 4 }
+            if (p.includes('prov-alpha')) return { ok: true, model: 'shared-model', provider: 'prov-alpha', input: 2, output: 2, cache_read: 2 }
+            if (p.includes('prov-beta')) return { ok: true, model: 'shared-model', provider: 'prov-beta', input: 5, output: 5, cache_read: 5 }
+            return { ok: true, model: 'shared-model', provider: 'configured-default', input: 7, output: 7, cache_read: 7 }
+          }
+          return { ok: true }
         }
-        return { ok: true }
-      }
-    })
-    sdk.setRpc(async (method) => {
-      if (failRpc) throw new Error('synthetic rpc offline')
-      if (method === 'session.stats') {
-        return { model: 'deepseek-v4', provider: 'opencode-go', input_tokens: 1000000, prompt_tokens: 1000000, output_tokens: 0, total_tokens: 1000000, api_calls: 2 }
-      }
-      return {}
-    })
-    Date.now = () => nowOff
-    sdk.host.state.focusedSessionId.set('sess-1')
-    mod.register(ctx)
-    await settle()
+      })
+      sdk.setRpc(async method => {
+        if (failRpc) throw new Error('synthetic rpc offline')
+        if (method === 'session.stats') return { ...statsResp }
+        return {}
+      })
+      Date.now = () => nowOff
+      sdk.host.state.focusedSessionId.set('s-alpha')
+      m.mod.register(c.ctx)
+      await settle()
+      const chip = c.contributions.find(x => x.id === 'session-chip')
+      const sessPoll = timers.filter(t => t.ms === 120000).at(-1)
+      const hookCounts = new Set()
 
-    check('session: calls ctx.rest /price with model and provider',
-      priceCalls.some(p => p.includes('model=deepseek-v4') && p.includes('provider=opencode-go')),
-      priceCalls.join(', '))
+      const outA = render(chip.render)
+      hookCounts.add(outA.hooks)
+      check('provider pricing: session provider overrides configured provider', outA.text.includes('$2.00'), outA.text)
+      check('canonical stats poll: sends session_id and avoids legacy session.usage',
+        sdk.requests.some(r => r.method === 'session.stats' && r.params?.session_id === 's-alpha') &&
+        !sdk.requests.some(r => r.method === 'session.usage'))
 
-    const chipContrib = contributions.find(c => c.id === 'session-chip')
-    const chipOut = render(chipContrib.render)
-    check('session: chip renders computed cost', chipOut.text.includes('$1.00'), chipOut.text)
+      // Same provider & model reuses cache
+      const beforeRe = priceCalls.length
+      await sessPoll.fn()
+      await settle()
+      check('provider pricing: same provider and model reuses cache', priceCalls.length === beforeRe)
 
-    // Simulate poll error on a fresh session -> chip stays mounted and panel shows reason (F7)
-    failRpc = true
-    sdk.host.state.focusedSessionId.set('sess-fail')
-    const sessTimer = timers.find(t => t.ms === 120000)
-    await sessTimer.fn()
-    await settle()
-    const failOut = render(chipContrib.render)
-    check('session: F7 chip stays mounted on poll error', failOut.els.some(e => e.tag === 'button') && (failOut.text.includes('usage') || failOut.text.includes('$0.00')), failOut.text)
-    check('session: F7 popover carries poll error reason', failOut.text.includes('synthetic rpc offline'), failOut.text)
+      // Same model on prov-beta gets its own rate
+      statsResp = { ...statsResp, provider: 'prov-beta' }
+      sdk.host.state.focusedSessionId.set('s-beta')
+      await sessPoll.fn()
+      await settle()
+      const outB = render(chip.render)
+      hookCounts.add(outB.hooks)
+      check('provider pricing: same model on another provider gets its own rate', outB.text.includes('$5.00'), outB.text)
 
-    // Toggle off session feature -> returns null, hook count unchanged
-    const pageContrib = contributions.find(c => c.id === 'page')
-    const pageOut = render(pageContrib.render)
-    const sessSwitch = primOf(pageOut, 'Switch').find(p => p.props['aria-label'] === 'Session usage cost chip')
-    sessSwitch.props.onCheckedChange(false)
-    const hiddenOut = render(chipContrib.render)
-    check('session: disabled via Settings hides chip', hiddenOut.prims.length === 0)
-    check('session: hook count unchanged when disabled', hiddenOut.hooks === chipOut.hooks)
+      // Absent provider falls back to configuration
+      statsResp = { ...statsResp, provider: '' }
+      sdk.host.state.focusedSessionId.set('s-default')
+      await sessPoll.fn()
+      await settle()
+      const outD = render(chip.render)
+      hookCounts.add(outD.hooks)
+      check('provider pricing: absent provider falls back to configuration', outD.text.includes('$7.00'), outD.text)
 
-    disposers.forEach(d => d())
+      // Failed lookup on a new provider does not reuse another provider rate, and preserves alpha cache
+      priceMode = 'fail-beta'
+      statsResp = { ...statsResp, model: 'other-m', provider: 'prov-beta' }
+      sdk.host.state.focusedSessionId.set('s-fail-b')
+      await sessPoll.fn()
+      await settle()
+      const outFailB = render(chip.render)
+      hookCounts.add(outFailB.hooks)
+      check('provider pricing: failed lookup shows error instead of reusing another provider rate',
+        outFailB.text.includes('beta lookup failed') && outFailB.text.includes('usage'), outFailB.text)
+
+      // Switching back to alpha still shows alpha's cached card cleanly without beta's error
+      sdk.host.state.focusedSessionId.set('s-alpha')
+      const outBackA = render(chip.render)
+      hookCounts.add(outBackA.hooks)
+      check('provider pricing: another key failure preserves cached rate and clears unrelated error',
+        outBackA.text.includes('$2.00') && !outBackA.text.includes('beta lookup failed'))
+
+      // Aged (>6h) rate cache refreshes to new card
+      priceMode = 'aged-alpha'
+      Date.now = () => nowOff + 7 * 3600000
+      statsResp = { ...statsResp, model: 'shared-model', provider: 'prov-alpha', input_tokens: 2000000, prompt_tokens: 2000000, total_tokens: 2000000 }
+      await sessPoll.fn()
+      await settle()
+      const outAged = render(chip.render)
+      hookCounts.add(outAged.hooks)
+      check('provider pricing: aged rate cache refreshes to new card ($4.00/M -> $2+$4=$6)', outAged.text.includes('$6.00'), outAged.text)
+
+      // Next successful lookup clears pricing error and restores estimate
+      priceMode = 'normal'
+      statsResp = { ...statsResp, model: 'other-m', provider: 'prov-beta', input_tokens: 1000000, prompt_tokens: 1000000, total_tokens: 1000000 }
+      sdk.host.state.focusedSessionId.set('s-fail-b')
+      await sessPoll.fn()
+      await settle()
+      const outRecovered = render(chip.render)
+      hookCounts.add(outRecovered.hooks)
+      check('session: next successful lookup clears error and restores estimate',
+        outRecovered.text.includes('$5.00') && !outRecovered.text.includes('beta lookup failed'), outRecovered.text)
+
+      // F7: RPC failure surfaces visible poll error while keeping chip mounted
+      failRpc = true
+      sdk.host.state.focusedSessionId.set('s-rpc-fail')
+      await sessPoll.fn()
+      await settle()
+      const outRpcFail = render(chip.render)
+      hookCounts.add(outRpcFail.hooks)
+      check('session F7: chip stays mounted on poll error', outRpcFail.els.some(e => e.tag === 'button'))
+      check('session F7: popover carries poll error reason', outRpcFail.text.includes('synthetic rpc offline'), outRpcFail.text)
+
+      // Toggle off session chip -> hides cleanly, constant hook count
+      const pageContrib = c.contributions.find(x => x.id === 'page')
+      const sessSwitch = primOf(render(pageContrib.render), 'Switch').find(p => p.props['aria-label'] === 'Session usage cost chip')
+      sessSwitch.props.onCheckedChange(false)
+      const hiddenOut = render(chip.render)
+      hookCounts.add(hiddenOut.hooks)
+      check('session: disabled via Settings hides chip', hiddenOut.prims.length === 0)
+      check('session: useValue hook count never changes across all transitions', hookCounts.size === 1, [...hookCounts].join(','))
+      c.disposers.forEach(d => d())
+    }
+
+    // Overlapping session poll race
+    {
+      const m = await loadPlugin()
+      const pending = []
+      const c = captureCtx({
+        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : { ok: false, error: 'none' })
+      })
+      sdk.setRpc(method => {
+        if (method === 'session.stats') return Promise.reject(new Error('no stats'))
+        if (method === 'session.usage') return new Promise(resolve => pending.push(resolve))
+        return Promise.resolve({})
+      })
+      sdk.host.state.focusedSessionId.set('s-race')
+      m.mod.register(c.ctx)
+      await settle(4)
+      const sessPoll = timers.filter(t => t.ms === 120000).at(-1)
+      void sessPoll.fn()
+      await settle(4)
+      check('overlapping session poll starts two usage requests', pending.length >= 2, 'len=' + pending.length)
+      pending.at(-1)({ model: 'newer-m', total: 200, dev_credits_spent_micros: 4500000 })
+      await settle()
+      const chip = c.contributions.find(x => x.id === 'session-chip')
+      check('overlapping session poll renders newer reply', render(chip.render).text.includes('$4.50'))
+      pending[0]({ model: 'stale-m', total: 100, dev_credits_spent_micros: 1000000 })
+      await settle()
+      const afterStale = render(chip.render)
+      check('stale session reply cannot overwrite newer polled state', afterStale.text.includes('$4.50') && afterStale.text.includes('newer-m'))
+      c.disposers.forEach(d => d())
+    }
   } finally {
     Date.now = realNow
     console.error = origErr
@@ -705,54 +980,169 @@ async function testSessionUsage() {
   }
 }
 
-async function testOpencodeUsageAndSettingsAndUpdateNudge() {
+// ---- 4. OpenCode Go, ModelsTable, Multi-Key, Settings, Update Nudge ---------
+
+async function testOpencodeUsageFull() {
   resetHostState()
   stubTimers()
   const origErr = console.error
   console.error = () => {}
   try {
     const { mod, ns } = await loadPlugin()
+    const {
+      pageStale, sanitizeSettings, combinedWindows, chipSelection,
+      filterModels, sortModels, sortModelsMulti, ModelsTable, versionStatus
+    } = ns
     const now = Date.UTC(2026, 9, 15, 12, 0)
     Date.now = () => now
 
-    // Pure helpers
-    check('opencode: pageStale null is stale', ns.pageStale(null, now) === true)
-    check('opencode: pageStale recent is fresh', ns.pageStale(now - 60000, now) === false)
-    check('opencode: pageStale >30m is stale', ns.pageStale(now - 31 * 60000, now) === true)
-    check('opencode: versionStatus gateway-newer', ns.versionStatus('2.0.0', '2.1.0') === 'gateway-newer')
-    check('opencode: versionStatus gateway-older', ns.versionStatus('2.0.0', '1.9.0') === 'gateway-older')
-    check('opencode: versionStatus match', ns.versionStatus('2.0.0', '2.0.0') === 'match')
+    // Pure helper contracts (ported from v1 harness)
+    check('page freshness: no read yet always needs one', pageStale(null, now) === true)
+    check('page freshness: 5m-old read left alone', pageStale(now - 5 * 60000, now) === false)
+    check('page freshness: 31m-old read refetched', pageStale(now - 31 * 60000, now) === true)
+    check('page freshness: exact 30m boundary is fresh', pageStale(now - 30 * 60000, now) === false)
 
-    // Multi-key snap (Key 1 benched, Key 2 active)
+    check('sanitizeSettings drops unknown chipSource', sanitizeSettings({ chipSource: 'bogus' }).chipSource === 'auto')
+    check('sanitizeSettings drops invalid refreshSec/warnAt',
+      sanitizeSettings({ refreshSec: 999, warnAt: 12 }).refreshSec === 60 && sanitizeSettings({ warnAt: 12 }).warnAt === 60)
+    check('sanitizeSettings coerces booleans strictly',
+      sanitizeSettings({ chipLabel: 0, showRawNames: 'yes', deerMode: 1 }).chipLabel === true &&
+      sanitizeSettings({ showRawNames: 'yes' }).showRawNames === false &&
+      sanitizeSettings({ deerMode: 1 }).deerMode === false)
+    check('sanitizeSettings(null) yields defaults', sanitizeSettings(null).refreshSec === 60 && sanitizeSettings(null).enableDeepseek === true)
+    check('sanitizeSettings keeps valid key:N source', sanitizeSettings({ chipSource: 'key:2' }).chipSource === 'key:2')
+
+    check('versionStatus: gateway-newer', versionStatus('2.0.0', '2.1.0') === 'gateway-newer')
+    check('versionStatus: gateway-older', versionStatus('2.0.0', '1.9.0') === 'gateway-older')
+    check('versionStatus: match', versionStatus('2.0.0', '2.0.0') === 'match')
+    check('versionStatus: invalid version returns unknown', versionStatus('2.0.0', 'bad') === 'unknown')
+
     const baseSnap = makeSnapshot(now)
     const multiKeys = [
-      { index: 0, ordinal: 1, label: 'pool-primary', priority: 0, source: 'env:OPENCODE_GO_API_KEY', pool_status: 'exhausted', active: false, benched: true, benched_until: null, ok: true, windows: {
-        rolling: { ...baseSnap.windows.rolling, used_percent: 100, remaining_percent: 0 },
-        weekly: { ...baseSnap.windows.weekly, used_percent: 80, remaining_percent: 20 },
-        monthly: { ...baseSnap.windows.monthly, used_percent: 50, remaining_percent: 50 }
-      } },
-      { index: 1, ordinal: 2, label: 'pool-backup', priority: 1, source: 'env:OPENCODE_GO_API_KEY_2', pool_status: 'ok', active: true, benched: false, benched_until: null, ok: true, windows: baseSnap.windows }
+      {
+        index: 0, ordinal: 1, label: 'pool-primary', priority: 0, source: 'env:OPENCODE_GO_API_KEY',
+        pool_status: 'exhausted', active: false, benched: true, benched_until: '2026-10-15T14:00:00Z', ok: true,
+        windows: {
+          rolling: { ...baseSnap.windows.rolling, used_percent: 100, remaining_percent: 0, resets_at: new Date(now + 3600000).toISOString() },
+          weekly: { ...baseSnap.windows.weekly, used_percent: 80, remaining_percent: 20 },
+          monthly: { ...baseSnap.windows.monthly, used_percent: 50, remaining_percent: 50 }
+        }
+      },
+      {
+        index: 1, ordinal: 2, label: 'pool-backup', priority: 1, source: 'env:OPENCODE_GO_API_KEY_2',
+        pool_status: 'ok', active: true, benched: false, benched_until: null, ok: true,
+        windows: baseSnap.windows
+      }
     ]
-    const selAuto = ns.chipSelection(multiKeys, ns.sanitizeSettings({}))
-    check('opencode: chipSelection auto chooses active key 2/2', selAuto.marker === '2/2' && selAuto.windows[0].used_percent === 12)
-    const selComb = ns.chipSelection(multiKeys, ns.sanitizeSettings({ chipSource: 'combined' }))
-    check('opencode: chipSelection combined averages keys', selComb.marker === 'all' && Math.abs(selComb.windows[0].used_percent - 56) < 0.01)
 
-    // Multi-key sort + filter
+    const comb = combinedWindows(multiKeys)
+    check('combinedWindows averages used_percent across keys', Math.abs(comb[0].used_percent - 56) < 0.01)
+    check('combinedWindows reports soonest reset', Date.parse(comb[0].resets_at) === now + 3600000)
+
+    check('chipSelection names specific key:1', chipSelection(multiKeys, sanitizeSettings({ chipSource: 'key:1' })).marker === '1/2')
+    check('chipSelection falls back to active key for unknown key:9', chipSelection(multiKeys, sanitizeSettings({ chipSource: 'key:9' })).marker === '2/2')
+    check('chipSelection marks combined pool "all"', chipSelection(multiKeys, sanitizeSettings({ chipSource: 'combined' })).marker === 'all')
+    check('chipSelection returns empty for empty key list', chipSelection([], sanitizeSettings({})).windows.length === 0)
+    check('chipSelection has no marker for single key', chipSelection([multiKeys[1]], sanitizeSettings({})).marker === null)
+
+    // filterModels + sortModels + sortModelsMulti full contract
     const modelsPayload = makeModelsPayload(now)
-    const sortedCost = ns.sortModels(modelsPayload.models, 'cost', 'asc')
-    check('opencode: sortModels cost asc puts cheapest first and null last', sortedCost[0].id === 'gamma-3' && sortedCost[3].id === 'delta-unpriced')
-    const sortedMulti = ns.sortModelsMulti(modelsPayload.models, [{ key: 'released', dir: 'desc' }, { key: 'cost', dir: 'asc' }])
-    check('opencode: sortModelsMulti released desc puts newest first', sortedMulti[0].id === 'alpha-1')
-    const zdrOnly = ns.filterModels(modelsPayload.models, { zdrOnly: true })
-    check('opencode: filterModels zdrOnly keeps only ZDR models', zdrOnly.length === 1 && zdrOnly[0].id === 'alpha-1')
+    const inputCopy = modelsPayload.models.slice()
+    const zdrRows = filterModels(modelsPayload.models, { zdrOnly: true })
+    check('filterModels ZDR-only keeps exact zero-retention rows', zdrRows.length === 2 && zdrRows.every(m => m.privacy?.zdr === true))
+    check('filterModels name search is case-insensitive and trims query', filterModels(modelsPayload.models, { query: '  ALPHA ' }).length === 1)
+    check('filterModels ZDR and search stack', filterModels(modelsPayload.models, { zdrOnly: true, query: 'beta' }).length === 0)
+    check('filterModels unmatched query empties list', filterModels(modelsPayload.models, { query: 'zzz-none' }).length === 0)
+    check('filterModels returns new array without mutating input',
+      zdrRows !== modelsPayload.models && modelsPayload.models.every((m, i) => m === inputCopy[i]))
 
-    // Full registration with gateway-newer version nudge
+    const costAsc = sortModels(modelsPayload.models, 'cost', 'asc')
+    check('sortModels cost asc monotonic cheapest-first and null last',
+      costAsc[0].id === 'gamma-3' && costAsc[costAsc.length - 1].id === 'delta-unpriced')
+    const costDesc = sortModels(modelsPayload.models, 'cost', 'desc')
+    check('sortModels cost desc monotonic priciest-first and null last',
+      costDesc[0].id === 'zeta-null-privacy' && costDesc[costDesc.length - 1].id === 'delta-unpriced')
+    check('sortModels returns new array without mutating input',
+      costAsc !== modelsPayload.models && modelsPayload.models.every((m, i) => m === inputCopy[i]))
+    check('sortModels unknown key preserves payload order',
+      sortModels(modelsPayload.models, 'unknown', 'asc').every((m, i) => m.id === modelsPayload.models[i].id))
+    const relDesc = sortModels(modelsPayload.models, 'released', 'desc')
+    const relAsc = sortModels(modelsPayload.models, 'released', 'asc')
+    check('sortModels released desc puts newest first and null last', relDesc[0].id === 'alpha-1' && relDesc[relDesc.length - 1].released === null)
+    check('sortModels released asc puts oldest first and null last', relAsc[0].id === 'epsilon-docs' && relAsc[relAsc.length - 1].released === null)
+
+    // Composed multi-key comparator (cost + released + tie-break + 40-row stability)
+    const tieList = [
+      { id: 'b', name: 'Bravo', input: 0.2, released: '2026-06-01' },
+      { id: 'a', name: 'Alpha', input: 0.2, released: '2026-06-01' },
+      { id: 'c', name: 'Charlie', input: 0.2, released: '2025-11-10' },
+      { id: 'd', name: 'Delta', input: 0.1, released: '2026-09-01' },
+      { id: 'e', name: 'Echo', input: 0.2, released: null }
+    ]
+    const costThenRel = sortModelsMulti(tieList, [{ key: 'cost', dir: 'asc' }, { key: 'released', dir: 'asc' }])
+    check('sortModelsMulti cost-then-released puts cheapest first', costThenRel[0].id === 'd')
+    check('sortModelsMulti breaks equal cost with older release date', costThenRel[1].id === 'c')
+    check('sortModelsMulti missing secondary sinks last inside tie', costThenRel[4].id === 'e')
+    check('sortModelsMulti double-tie resolves deterministically by name', costThenRel[2].id === 'a' && costThenRel[3].id === 'b')
+    const relThenCost = sortModelsMulti(tieList, [{ key: 'released', dir: 'asc' }, { key: 'cost', dir: 'asc' }])
+    check('sortModelsMulti swapping lead changes order', relThenCost[0].id === 'c')
+    const forty = Array.from({ length: 40 }, (_, i) => ({ id: 'm' + i, name: 'M' + i, input: i % 5 }))
+    check('sortModelsMulti no active keys keeps 40-row order untouched',
+      sortModelsMulti(forty, []).every((m, i) => m.id === 'm' + i))
+
+    // ModelsTable rendered controls, stripes, footnotes, legends, filter states
+    const tblDefault = render(ModelsTable, { models: modelsPayload, error: null })
+    check('ModelsTable shows Models on Go header and served count', tblDefault.text.includes('Models on Go') && tblDefault.text.includes('6'))
+    check('ModelsTable shows promo badge and catalog dagger', tblDefault.text.includes('2x · Ends Dec 31') && tblDefault.text.includes('†'))
+    check('ModelsTable shows mismatch count and API source footer',
+      tblDefault.text.includes('1 of 6 prices differ') && tblDefault.text.includes('OpenCode Go list + live catalog'))
+    check('ModelsTable cap tooltip lists per-plan limits', tblDefault.titles.some(t => t.includes('Go $120') && t.includes('Go Plus $360')))
+    check('ModelsTable shows uncapped divider as plain row', tblDefault.text.includes('Also served by Go, no published cap'))
+    check('ModelsTable shares minWidth 44rem for horizontal scroll stripes', tblDefault.els.some(e => e.props?.style?.minWidth === '44rem'))
+    check('ModelsTable uses 8-column grid with minmax(11rem) floor', tblDefault.els.some(e => String(e.props?.style?.gridTemplateColumns || '').startsWith('minmax(11rem')))
+    check('ModelsTable sits inside overflow-x-auto', tblDefault.els.some(e => String(e.props?.className || '').includes('overflow-x-auto')))
+    check('ModelsTable alternating rows carry inline zebra stripe', tblDefault.els.some(e => e.props?.style?.backgroundColor === 'var(--ui-bg-quaternary)'))
+    check('ModelsTable shows plan notes', tblDefault.text.includes('Go plan:') && tblDefault.text.includes('Shared monthly cap.'))
+    check('ModelsTable renders viewer-zone released date', tblDefault.text.includes(viewerDateLabel('2026-09-22')))
+    check('ModelsTable ZDR cells render 0d, 30d, No and missing-privacy dash title',
+      tblDefault.text.includes('0d') && tblDefault.text.includes('30d') && tblDefault.text.includes('No') &&
+      tblDefault.titles.some(t => /not listed in the docs privacy table/i.test(t)))
+    check('ModelsTable lists referenced privacy footnote and omits unreferenced note',
+      tblDefault.text.includes('Zero data retention guaranteed.') && !tblDefault.text.includes('Should never render.'))
+    check('ModelsTable announcements render calendar dates (not raw ISO) and source titles',
+      tblDefault.text.includes('Stealth $100 cap') && tblDefault.text.includes('Free for one week') &&
+      !tblDefault.text.includes('2026-09-04') && tblDefault.titles.includes('https://x.com/opencode/status/1'))
+    check('ModelsTable unpriced model omitted from grid and named once under table',
+      tblDefault.text.includes('Served, no published price: Delta Unpriced') && tblDefault.titles.includes('delta-unpriced'))
+    check('ModelsTable uncapped cells say no cap', tblDefault.text.includes('no cap'))
+    check('ModelsTable renders 2 sort controls without swap button when on Default',
+      primOf(tblDefault, 'SegmentedControl').length === 2 && !primOf(tblDefault, 'Button').some(b => /cost, then released|released, then cost/.test(String(b.props.children))))
+
+    const tblBoth = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { costSort: 'cost-asc', releasedSort: 'released-desc', leader: 'cost' } })
+    check('ModelsTable both sorts active renders swap button and 1st/2nd rank labels',
+      tblBoth.text.includes('Sort cost (1st)') && tblBoth.text.includes('Sort released (2nd)') &&
+      primOf(tblBoth, 'Button').some(b => b.props.children === 'cost, then released'))
+    const tblSwapped = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { costSort: 'cost-asc', releasedSort: 'released-desc', leader: 'released' } })
+    check('ModelsTable swapped leader shows released, then cost',
+      tblSwapped.text.includes('Sort released (1st)') && tblSwapped.text.includes('Sort cost (2nd)') &&
+      primOf(tblSwapped, 'Button').some(b => b.props.children === 'released, then cost'))
+    const tblZdr = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { zdrOnly: true } })
+    check('ModelsTable ZDR filter keeps only ZDR rows and drops non-ZDR legend marks',
+      tblZdr.text.includes('Alpha 1') && tblZdr.text.includes('Gamma 3') &&
+      !tblZdr.text.includes('Epsilon Docs') && !tblZdr.text.includes('Zeta Null Privacy') &&
+      !tblZdr.text.includes('catalog price'))
+    const tblEmptyMatch = render(ModelsTable, { models: modelsPayload, error: null, initialControls: { query: 'zzz-nothing' } })
+    check('ModelsTable unmatched search shows empty filter message', tblEmptyMatch.text.includes('No models match the current filters.'))
+    const tblEmptyPayload = render(ModelsTable, { models: { ...modelsPayload, models: [] }, error: null })
+    check('ModelsTable empty payload hides control bar and filter message',
+      primOf(tblEmptyPayload, 'SegmentedControl').length === 0 && !tblEmptyPayload.text.includes('No models match'))
+
+    // Full plugin registration: multi-key, folding, settings, update nudge, no-key, errors, overlap race
     let metaResp = { ok: true, name: 'usage-kit', version: '2.1.0', features: { opencode_go_key_present: true, opencode_go_key_count: 2 } }
     let usageResp = makeSnapshot(now, multiKeys)
     let modelsResp = modelsPayload
 
-    const { ctx, contributions, disposers, opened, copied } = captureCtx({
+    const cap = captureCtx({
       restHandler: async p => {
         if (p === '/meta') return metaResp
         if (p === '/opencode/usage') return usageResp
@@ -760,77 +1150,202 @@ async function testOpencodeUsageAndSettingsAndUpdateNudge() {
         return { ok: true }
       }
     })
-    mod.register(ctx)
+    mod.register(cap.ctx)
     await settle()
 
-    const pageContrib = contributions.find(c => c.id === 'page')
-    const chipContrib = contributions.find(c => c.id === 'opencode-chip')
-    const refreshCmd = contributions.find(c => c.id === 'refresh')
+    // Contribution shapes
+    const pageContrib = cap.contributions.find(c => c.id === 'page')
+    const navContrib = cap.contributions.find(c => c.id === 'nav')
+    const chipContrib = cap.contributions.find(c => c.id === 'opencode-chip')
+    const openCmd = cap.contributions.find(c => c.id === 'open')
+    const refreshCmd = cap.contributions.find(c => c.id === 'refresh')
+    check('opencode: page route is /usage-kit', pageContrib?.data?.path === '/usage-kit')
+    check('opencode: nav row shape', navContrib?.data?.label === 'Usage Kit' && navContrib?.data?.path === '/usage-kit')
+    check('opencode: palette rows have id/label/run', Boolean(openCmd?.data?.run && refreshCmd?.data?.run))
+    check('opencode: arms 1s tick and 60s poll', timers.some(t => t.ms === 1000) && timers.some(t => t.ms === 60000))
+
     refreshCmd.data.run()
     await settle()
 
+    const pageHooks = new Set()
+    const chipHooks = new Set()
     const pageOut = render(pageContrib.render)
-    check('opencode: page renders without error', !pageOut.err, String(pageOut.err || ''))
-    check('opencode: page shows update available banner when gateway newer', pageOut.text.includes('Update available: gateway has v2.1.0'), pageOut.text)
-    check('opencode: page shows benched key folded with used share', pageOut.text.includes('Key 1') && pageOut.text.includes('100/80/50%'))
-    check('opencode: page shows active Key 2 in use', pageOut.text.includes('Key 2') && pageOut.text.includes('in use'))
-    check('opencode: page renders models table & footnotes & promos',
-      pageOut.text.includes('Alpha 1') && pageOut.text.includes('Zero data retention guaranteed.') && pageOut.text.includes('Stealth $60 cap'))
+    pageHooks.add(pageOut.hooks)
+    check('multi-key: page renders without error', !pageOut.err, String(pageOut.err || ''))
+    check('multi-key: header reserves --window-controls-right',
+      pageOut.els.some(e => String(e.props?.style?.paddingRight || '').includes('--window-controls-right')))
+    check('multi-key: both keys render under position names without raw labels',
+      pageOut.text.includes('Key 1') && pageOut.text.includes('Key 2') &&
+      !pageOut.text.includes('pool-primary') && !pageOut.text.includes('pool-backup'))
+    check('multi-key: benched Key 1 starts folded with spend summary and aria-expanded=false',
+      pageOut.text.includes('exhausted') && pageOut.text.includes('100/80/50%') &&
+      primOf(pageOut, 'Button').some(b => b.props['aria-expanded'] === false))
+    check('multi-key: active Key 2 is marked in use with windows and next-reset summary',
+      pageOut.text.includes('in use') && pageOut.text.includes('Next reset in') && pageOut.text.includes('Ahead of pace'))
 
-    // Click Open Plugins button -> host.navigate('/capabilities?tab=plugins')
-    const openPluginsBtn = primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins')
-    check('update-nudge: Open Plugins button present', Boolean(openPluginsBtn))
-    openPluginsBtn.props.onClick()
+    // Unfold Key 1 -> reveals windows & drops inline summary; fold again -> hides
+    const foldBtn = primOf(pageOut, 'Button').find(b => b.props['aria-expanded'] === false)
+    foldBtn.props.onClick()
+    const unfoldedPage = render(pageContrib.render)
+    pageHooks.add(unfoldedPage.hooks)
+    check('multi-key: unfolding reveals Key 1 windows and flips aria-expanded=true',
+      !unfoldedPage.text.includes('100/80/50%') && primOf(unfoldedPage, 'Button').some(b => b.props['aria-expanded'] === true))
+    primOf(unfoldedPage, 'Button').find(b => b.props['aria-expanded'] === true).props.onClick()
+    const refoldedPage = render(pageContrib.render)
+    pageHooks.add(refoldedPage.hooks)
+    check('multi-key: re-folding restores summary', refoldedPage.text.includes('100/80/50%'))
+
+    // Open external links: Console, Go docs, promo, announcement
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Console').props.onClick()
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Go docs').props.onClick()
+    pageOut.els.find(e => e.props?.title === 'https://x.com/opencode/status/1').props.onClick()
+    check('opencode: Console, Go docs, and announcement open via ctx.os.openExternal',
+      cap.opened.includes('https://opencode.ai/workspace') &&
+      cap.opened.includes('https://opencode.ai/v2/docs/console/go') &&
+      cap.opened.includes('https://x.com/opencode/status/1'))
+
+    // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo)
+    check('update-nudge: page shows exact Install from Git and Force reinstall labels',
+      pageOut.text.includes('Update available: gateway has v2.1.0') &&
+      pageOut.text.includes('Install from Git') &&
+      pageOut.text.includes('Force reinstall (replace if already installed)'),
+      pageOut.text)
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins').props.onClick()
     check('update-nudge: Open Plugins navigates to /capabilities?tab=plugins', sdk.navigations.includes('/capabilities?tab=plugins'))
-
-    // Click Copy repo button -> ctx.os.writeClipboard
-    const copyRepoBtn = primOf(pageOut, 'Button').find(b => b.props.children === 'Copy repo')
-    check('update-nudge: Copy repo button present', Boolean(copyRepoBtn))
-    copyRepoBtn.props.onClick()
+    primOf(pageOut, 'Button').find(b => b.props.children === 'Copy repo').props.onClick()
     await settle()
-    check('update-nudge: Copy repo writes repo slug to clipboard', copied.includes('inktasty/hermes-desktop-plugins'))
+    check('update-nudge: Copy repo copies slug', cap.copied.includes('inktasty/hermes-desktop-plugins'))
 
-    // Console button calls openExternal
-    const consoleBtn = primOf(pageOut, 'Button').find(b => b.props.children === 'Console')
-    consoleBtn.props.onClick()
-    check('opencode: Console button calls ctx.os.openExternal', opened.includes('https://opencode.ai/workspace'))
-
-    // Chip tooltip includes Update available when gateway newer
+    // Settings panel interactions (chipSource, chipLabel, showRawNames, persistence)
     const chipOut = render(chipContrib.render)
-    const tipLabel = primOf(chipOut, 'Tip')[0]?.props.label || ''
-    check('opencode: chip shows (2/2) 12/47/6%', chipOut.text.includes('(2/2)') && chipOut.text.includes('12/47/6%'), chipOut.text)
-    check('opencode: chip tooltip includes Update available', tipLabel.includes('Update available (v2.1.0)'), tipLabel)
+    chipHooks.add(chipOut.hooks)
+    check('multi-key: chip follows active key (2/2) 12/47/6% and includes Update available in tip',
+      chipOut.text.includes('(2/2)') && chipOut.text.includes('12/47/6%') &&
+      !chipOut.text.includes('pool-backup') &&
+      (primOf(chipOut, 'Tip')[0]?.props.label || '').includes('Update available (v2.1.0)'))
 
-    // Gateway-older state
+    const chipSrcControl = primOf(pageOut, 'SegmentedControl').find(s => (s.props.options || []).some(o => o.id === 'combined'))
+    check('settings: chipSource offers Key in use, Combined, Key 1, Key 2',
+      Boolean(chipSrcControl) && chipSrcControl.props.options.length === 4)
+    chipSrcControl.props.onChange('key:1')
+    check('settings: choosing key:1 redirects chip to (1/2) 100/80/50%', render(chipContrib.render).text.includes('(1/2)') && render(chipContrib.render).text.includes('100/80/50%'))
+    primOf(render(pageContrib.render), 'SegmentedControl').find(s => (s.props.options || []).some(o => o.id === 'combined')).props.onChange('combined')
+    check('settings: choosing combined averages pool (all) 56/64/28%', render(chipContrib.render).text.includes('(all)'))
+    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show the key position on the chip').props.onCheckedChange(false)
+    check('settings: chip position marker can be turned off', !render(chipContrib.render).text.includes('(all)'))
+    primOf(render(pageContrib.render), 'Switch').find(s => s.props['aria-label'] === 'Show gateway credential names').props.onCheckedChange(true)
+    check('settings: credential names can be revealed', render(pageContrib.render).text.includes('pool-primary'))
+    check('settings: changes persisted under settings_v2',
+      cap.store.get('settings_v2')?.chipSource === 'combined' &&
+      cap.store.get('settings_v2')?.chipLabel === false &&
+      cap.store.get('settings_v2')?.showRawNames === true)
+
+    // Gateway-older nudge
     metaResp = { ok: true, name: 'usage-kit', version: '1.8.0', features: { opencode_go_key_present: true } }
     refreshCmd.data.run()
     await settle()
     const olderPage = render(pageContrib.render)
-    check('update-nudge: gateway-older banner shows CLI update instruction',
-      olderPage.text.includes('Gateway half is older') && olderPage.text.includes('hermes plugins update usage-kit'),
-      olderPage.text)
+    pageHooks.add(olderPage.hooks)
+    check('update-nudge: gateway-older shows CLI update command',
+      olderPage.text.includes('Gateway half is older') && olderPage.text.includes('hermes plugins update usage-kit'))
 
-    // No Go key state -> chip auto-hides, page explains why!
+    // No Go key -> chip auto-hides, page explains why
     metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: false, opencode_go_key_count: 0 } }
     refreshCmd.data.run()
     await settle()
     const noKeyChip = render(chipContrib.render)
+    chipHooks.add(noKeyChip.hooks)
     const noKeyPage = render(pageContrib.render)
+    pageHooks.add(noKeyPage.hooks)
     check('opencode: no Go key hides status chip', noKeyChip.prims.length === 0 && noKeyChip.text === '')
-    check('opencode: no Go key keeps chip hook count constant', noKeyChip.hooks === chipOut.hooks)
     check('opencode: no Go key explains reason on plugin page',
-      noKeyPage.text.includes('status-bar chip is hidden') && noKeyPage.text.includes('OPENCODE_GO_API_KEY'),
-      noKeyPage.text)
+      noKeyPage.text.includes('status-bar chip is hidden') && noKeyPage.text.includes('OPENCODE_GO_API_KEY'))
 
-    // Error state on REST failure
-    metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true } }
-    usageResp = { ok: false, error: 'synthetic upstream timeout' }
+    // One-key layout: no per-key header, plain window grid renders
+    metaResp = { ok: true, name: 'usage-kit', version: '2.0.0', features: { opencode_go_key_present: true, opencode_go_key_count: 1 } }
+    usageResp = makeSnapshot(now)
+    refreshCmd.data.run()
+    await settle()
+    const oneKeyPage = render(pageContrib.render)
+    check('one-key: no per-key Key 1 header appears and plain 3-column grid renders',
+      !oneKeyPage.text.includes('Key 1') && oneKeyPage.text.includes('5-hour') && oneKeyPage.text.includes('Weekly'))
+
+    // Models failure keeps last table and shows error; REST error preserves data.reason
+    modelsResp = { ok: false, error: 'upstream models timeout' }
+    usageResp = Promise.reject(Object.assign(new Error('gateway refused'), { code: 503, data: { reason: 'upstream_down' } }))
     refreshCmd.data.run()
     await settle()
     const errPage = render(pageContrib.render)
-    check('opencode: REST error shows visible reason on page', errPage.text.includes('synthetic upstream timeout'), errPage.text)
+    check('opencode: models failure shows error line and keeps last table',
+      errPage.text.includes('upstream models timeout') && errPage.text.includes('Alpha 1'))
+    check('opencode: REST failure preserves code and data.reason in error banner',
+      errPage.text.includes('code 503') && errPage.text.includes('reason upstream_down'), errPage.text)
 
-    // Settings migration test
+    // Multi-key page hooks (10 page + 2 KeyBlock = 12) and single-key page hooks (10) are each constant
+    check('opencode: multi-key page hook count constant across all transitions', pageHooks.size === 1, [...pageHooks].join(','))
+    check('opencode: single-key page hook count constant across normal/error states', oneKeyPage.hooks === errPage.hooks, `${oneKeyPage.hooks} vs ${errPage.hooks}`)
+    check('opencode: chip hook count stable across all states', chipHooks.size === 1, [...chipHooks].join(','))
+
+    // Restored models cache reports real fetched_at age (never "just now")
+    {
+      const m = await loadPlugin()
+      const oldModels = { ...modelsPayload, fetched_at: new Date(now - 3 * 3600000).toISOString() }
+      const c = captureCtx({
+        initialStorage: { models_v3: oldModels, migrated_v1: true },
+        restHandler: async p => (p === '/meta' ? { ok: true, version: '2.0.0', features: { opencode_go_key_present: true } } : makeSnapshot(now))
+      })
+      m.mod.register(c.ctx)
+      await settle()
+      const restoredOut = render(c.contributions.find(x => x.id === 'page').render)
+      check('restored cache renders without error and reports real age (3h ago, not just now)',
+        !restoredOut.err && restoredOut.text.includes('updated 3h ago') && !restoredOut.text.includes('just now'), restoredOut.text)
+      c.disposers.forEach(d => d())
+    }
+
+    // Overlapping OpenCode refresh race (usage + models)
+    {
+      const m = await loadPlugin()
+      const pendingUsage = []
+      const pendingModels = []
+      const c = captureCtx({
+        restHandler: p => {
+          if (p === '/meta') return Promise.resolve({ ok: true, version: '2.0.0', features: { opencode_go_key_present: true } })
+          if (p === '/opencode/usage') return new Promise((resolve, reject) => pendingUsage.push({ resolve, reject }))
+          if (p === '/opencode/models') return new Promise((resolve, reject) => pendingModels.push({ resolve, reject }))
+          return Promise.resolve({ ok: true })
+        }
+      })
+      m.mod.register(c.ctx)
+      await settle(4)
+      const refCmd = c.contributions.find(x => x.id === 'refresh')
+      refCmd.data.run()
+      await settle(4)
+      refCmd.data.run()
+      await settle(4)
+      check('overlap refresh starts multiple in-flight requests', pendingUsage.length >= 2 && pendingModels.length >= 2)
+      const newerSnap = makeSnapshot(now)
+      newerSnap.windows.rolling.used_percent = 33
+      newerSnap.keys[0].windows.rolling.used_percent = 33
+      pendingUsage.at(-1).resolve(newerSnap)
+      pendingModels.at(-1).resolve({ ...modelsPayload, counts: { ...modelsPayload.counts, served: 99 } })
+      await settle()
+      // Older requests settle late (one stale data, one error) — neither may overwrite newer state
+      const staleSnap = makeSnapshot(now)
+      staleSnap.windows.rolling.used_percent = 88
+      staleSnap.keys[0].windows.rolling.used_percent = 88
+      pendingUsage[0].resolve(staleSnap)
+      pendingUsage[1]?.reject(new Error('late stale failure'))
+      pendingModels[0].reject(new Error('late stale models error'))
+      await settle()
+      const racePage = render(c.contributions.find(x => x.id === 'page').render)
+      const raceChip = render(c.contributions.find(x => x.id === 'opencode-chip').render)
+      check('overlap refresh: newer usage reply wins over late stale reply', raceChip.text.includes('33/47/6%'), raceChip.text)
+      check('overlap refresh: late stale usage failure does not overwrite newer state', !racePage.text.includes('late stale failure'))
+      check('overlap refresh: newer models reply wins over late stale failure', racePage.text.includes('99') && !racePage.text.includes('late stale models error'))
+      c.disposers.forEach(d => d())
+    }
+
+    // Legacy v1 localStorage migration
     const fakeLocal = new Map([
       ['hermes.plugin.opencode-usage.settings_v1', JSON.stringify({ refreshSec: 300, warnAt: 75, showRawNames: true })],
       ['hermes.plugin.opencode-usage.models_v3', JSON.stringify(modelsPayload)]
@@ -841,23 +1356,25 @@ async function testOpencodeUsageAndSettingsAndUpdateNudge() {
       const migCap = captureCtx()
       const didMigrate = ns.migrateLegacyStorage(migCap.ctx)
       check('migration: copies legacy v1 settings and models once', didMigrate === true)
-      check('migration: preserved refreshSec=300 and warnAt=75',
+      check('migration: preserves refreshSec=300 and warnAt=75',
         migCap.store.get('settings_v2')?.refreshSec === 300 && migCap.store.get('settings_v2')?.warnAt === 75)
-      check('migration: preserved models_v3', Array.isArray(migCap.store.get('models_v3')?.models))
-      check('migration: marks migrated_v1 true and does not re-run',
+      check('migration: preserves models_v3', Array.isArray(migCap.store.get('models_v3')?.models))
+      check('migration: sets migrated_v1 and does not re-run',
         migCap.store.get('migrated_v1') === true && ns.migrateLegacyStorage(migCap.ctx) === false)
     } finally {
       if (prevLS === undefined) delete globalThis.localStorage
       else globalThis.localStorage = prevLS
     }
 
-    disposers.forEach(d => d())
+    cap.disposers.forEach(d => d())
   } finally {
     Date.now = realNow
     console.error = origErr
     restoreTimers()
   }
 }
+
+// ---- 5. Deer Mode (overlay, plurals, glyph, searchability) ------------------
 
 async function testDeerMode() {
   resetHostState()
@@ -871,7 +1388,6 @@ async function testDeerMode() {
       Boolean(DEER_OVERLAY) && Array.isArray(DEER_KEYS) && DEER_KEYS.length === 47,
       String(DEER_KEYS && DEER_KEYS.length))
 
-    // Plural & specific wording assertions
     check('deer: steerPlaceholder -> Nudge this deer', DEER_OVERLAY.agents.steerPlaceholder === 'Nudge this deer')
     check('deer: emptyTitle -> No deers out grazing', DEER_OVERLAY.agents.emptyTitle === 'No deers out grazing')
     check('deer: srAllTasksDoneAdvanced -> the herd is home', DEER_OVERLAY.sidebar.row.srAllTasksDoneAdvanced === 'the herd is home')
@@ -901,14 +1417,12 @@ async function testDeerMode() {
     mod.register(cap.ctx)
     await settle()
 
-    // Old plugin names searchable in palette keywords
     const openCmd = cap.contributions.find(c => c.id === 'open')
     const kws = openCmd?.data?.keywords || []
     for (const oldName of ['DeepSeek Rate', 'deepseek-rate', 'OpenCode Go Usage', 'opencode-usage', 'Session Usage', 'session-usage']) {
       check('searchability: palette keywords include ' + oldName, kws.includes(oldName))
     }
 
-    // Deer mode starts OFF: no locale overlay, no deer-delegation row, no deer glyph on any chip
     check('deer: off by default (no overlay registered)', cap.localeRegistrations.length === 0)
     check('deer: off by default (no deer-delegation palette entry)', !cap.contributions.some(c => c.id === 'deer-delegation'))
 
@@ -923,12 +1437,10 @@ async function testDeerMode() {
     const ocOff = render(ocChip.render)
     check('deer: chips have NO deer glyph when off', !hasDeerSvg(dsOff) && !hasDeerSvg(sessOff) && !hasDeerSvg(ocOff))
 
-    // Settings switch labelled "Deer mode" with no extra hint/description
     const pageOff = render(pageContrib.render)
     const deerSwitch = primOf(pageOff, 'Switch').find(p => p.props['aria-label'] === 'Deer mode')
     check('deer: Settings switch labelled Deer mode exists', Boolean(deerSwitch))
 
-    // Toggle ON via Settings switch -> registers en overlay + deer-delegation palette row + persists
     deerSwitch.props.onCheckedChange(true)
     check('deer: toggling on registers en overlay with DEER_OVERLAY',
       cap.localeRegistrations.length === 1 &&
@@ -947,7 +1459,6 @@ async function testDeerMode() {
     check('deer: Deers palette entry navigates to Settings > Model > delegation',
       sdk.navigations.includes('/settings?tab=config:model&page=delegation'))
 
-    // All three chips now render the DeerGlyph SVG, with UNCHANGED hook counts
     const dsOn = render(dsChip.render)
     const sessOn = render(sessChip.render)
     const ocOn = render(ocChip.render)
@@ -955,7 +1466,6 @@ async function testDeerMode() {
     check('deer: chip hook counts stable across toggle',
       dsOn.hooks === dsOff.hooks && sessOn.hooks === sessOff.hooks && ocOn.hooks === ocOff.hooks)
 
-    // Toggle OFF via command palette entry "Deer mode" -> calls disposers and removes glyphs
     const deerPaletteCmd = cap.contributions.find(c => c.id === 'deer-mode')
     check('deer: command palette toggle entry exists with required keywords',
       Boolean(deerPaletteCmd) &&
@@ -967,7 +1477,6 @@ async function testDeerMode() {
     check('deer: toggling off disposes Deers palette entry', cap.contribDisposals.includes('deer-delegation'))
     check('deer: toggling off removes deer glyphs', !hasDeerSvg(render(dsChip.render)) && !hasDeerSvg(render(sessChip.render)) && !hasDeerSvg(render(ocChip.render)))
 
-    // Survives restart: registering fresh with deerMode: true in storage immediately activates overlay
     cap.disposers.forEach(d => d())
     const restartCap = captureCtx({
       initialStorage: { settings_v2: { deerMode: true }, migrated_v1: true },
@@ -985,6 +1494,8 @@ async function testDeerMode() {
   }
 }
 
+// ---- 6. Hook-count oracle mutant proof --------------------------------------
+
 async function proveOracle() {
   const mutant = await import('./mutant.js')
   sdk.host.state.model.set('')
@@ -1001,7 +1512,7 @@ async function proveOracle() {
 await testStaticAndLoaderContract()
 await testDeepseekRate()
 await testSessionUsage()
-await testOpencodeUsageAndSettingsAndUpdateNudge()
+await testOpencodeUsageFull()
 await testDeerMode()
 await proveOracle()
 
