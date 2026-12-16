@@ -5,7 +5,7 @@ import { propTest } from '@anomaly/tear/pbt/node'
 import { loadSrc } from './_load.mjs'
 
 const m = await loadSrc(['deer-overlay.js', 'shared.js', 'session-usage.js', 'opencode-usage.js'], [
-  'fmtTokens', 'fmtCents', 'fmtSessionUsd', 'pctText', 'fmtInt'
+  'fmtTokens', 'fmtCents', 'fmtSessionUsd', 'fmtInt'
 ])
 
 const noBad = s => !/NaN|Infinity|-/.test(s)
@@ -58,13 +58,13 @@ propTest(
 )
 
 propTest(
-  'percent formatting rounds to one decimal and never prints a bad number',
+  'percent formatting rounds to a whole number and never prints a bad number',
   property(gen.int({ min: 0, max: 1000 }), k => {
     const value = k / 100
     const s = m.pctText(value)
     assert.ok(s.endsWith('%'), 'pct-has-percent-sign')
     assert.ok(noBad(s), 'pct-no-bad-number')
-    assert.ok(Math.abs(parseFloat(s) - value) <= 0.051, 'pct-roundtrip')
+    assert.ok(Math.abs(parseFloat(s) - value) <= 0.5, 'pct-roundtrip')
   })
 )
 
