@@ -104,6 +104,46 @@ class DashboardModuleTests(unittest.TestCase):
         self.assertEqual(result["requested_provider"], "openai-codex")
         self.assertEqual(result["provider"], "openai")
 
+    def _cache(self, cache):
+        (self.home / "models_dev_cache.json").write_text(json.dumps(cache), encoding="utf-8")
+
+    def test_price_lookup_unmapped_route_prices_at_the_maker(self):
+        card = {"cost": {"input": 5, "output": 25}}
+        resale = {"cost": {"input": 6, "output": 30}}
+        self._cache({"opencode": {"models": {"claude-synthetic-1": resale}},
+                     "anthropic": {"models": {"claude-synthetic-1": card}}})
+        for route in ("some-subscription-route", "custom", ""):
+            with self.subTest(route=route):
+                result = self.price.lookup_price("claude-synthetic-1", route or "x")
+                self.assertEqual(result["provider"], "anthropic")
+                self.assertEqual(result["input"], 5.0)
+
+    def test_price_lookup_strips_variant_tag_and_path_prefix(self):
+        self._cache({"google": {"models": {"gemini-synthetic": {"cost": {"input": 1, "output": 2}}}},
+                     "anthropic": {"models": {"claude-synthetic-1": {"cost": {"input": 5, "output": 25}}}}})
+        for model, maker in (("claude-synthetic-1[1m]", "anthropic"),
+                             ("models/gemini-synthetic", "google"),
+                             ("google/gemini-synthetic", "google")):
+            with self.subTest(model=model):
+                result = self.price.lookup_price(model, "some-route")
+                self.assertTrue(result["ok"])
+                self.assertEqual(result["provider"], maker)
+
+    def test_price_lookup_variant_tag_never_snapshot_matches_older_model(self):
+        self._cache({"anthropic": {"models": {
+            "claude-synthetic-5": {"cost": {"input": 5, "output": 25}},
+            "claude-synthetic-5-5": {"cost": {"input": 4, "output": 20}}}}})
+        self.assertEqual(self.price.lookup_price("claude-synthetic-5-5[1m]", "anthropic")["input"], 4.0)
+
+    def test_price_lookup_route_with_own_card_still_wins(self):
+        self._cache({"opencode-go": {"models": {"glm-synthetic": {"cost": {"input": 1, "output": 2}}}},
+                     "zai": {"models": {"glm-synthetic": {"cost": {"input": 3, "output": 4}}}}})
+        self.assertEqual(self.price.lookup_price("glm-synthetic", "opencode-go")["provider"], "opencode-go")
+
+    def test_price_lookup_unknown_maker_falls_back_to_resellers(self):
+        self._cache({"openrouter": {"models": {"mystery-model": {"cost": {"input": 1, "output": 2}}}}})
+        self.assertEqual(self.price.lookup_price("mystery-model", "some-route")["provider"], "openrouter")
+
     def test_price_lookup_date_only_entry_succeeds(self):
         cache = {
             "opencode-go": {

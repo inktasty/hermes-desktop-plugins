@@ -1,5 +1,5 @@
 /**
- * Hermes desktop plugin: Usage Kit (v2.0.2).
+ * Hermes desktop plugin: Usage Kit (v2.0.3).
  *
  * GENERATED FILE — edit src/*.js and run `node tools/build-desktop.mjs`.
  * Plain ESM, loaded uncompiled by Hermes Desktop: UI is jsx() calls, not JSX.
@@ -199,7 +199,7 @@ export const DEER_KEYS = [
 // === src/shared.js ===
 
 const ID = 'usage-kit'
-const VERSION = '2.0.2'
+const VERSION = '2.0.3'
 const REPO = 'inktasty/hermes-desktop-plugins'
 const ROUTE = '/usage-kit'
 const PLUGINS_ROUTE = '/capabilities?tab=plugins'

@@ -2,6 +2,12 @@
 
 All notable changes to Usage Kit (`inktasty/hermes-desktop-plugins`) are documented in this file.
 
+## [2.0.3] - 2026-12-18
+
+### Fixed
+- **Session cost on any route, not just mapped ones:** when the session's provider has no catalog of its own (subscription sign-ins, custom endpoints, proxies), the estimate now uses the model maker's list price (detected from the model family, e.g. `claude-*` -> Anthropic, `gpt-*` -> OpenAI, `gemini-*` -> Google) before any reseller. Resellers are only used when the maker's catalog has no price for that model.
+- **Model ids with tags or prefixes:** `name[1m]`-style variant tags and `models/` or `vendor/` prefixes are stripped before matching. A tagged id could previously match an older model of the same family (`claude-opus-5-5[1m]` priced as `claude-opus-5`).
+
 ## [2.0.2] - 2026-12-18
 
 ### Fixed

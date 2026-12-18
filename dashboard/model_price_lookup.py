@@ -37,6 +37,16 @@ FALLBACK_PROVIDER_ALIASES = {
 }
 
 
+# Model-family prefix -> maker, for installs where Hermes's own detector cannot be
+# imported. Families, not routes: no provider, account or plan names belong here.
+FALLBACK_VENDOR_PREFIXES = {
+    "claude": "anthropic", "gpt": "openai", "o1": "openai", "o3": "openai", "o4": "openai",
+    "gemini": "google", "gemma": "google", "deepseek": "deepseek", "glm": "zai",
+    "kimi": "moonshotai", "minimax": "minimax", "grok": "xai", "qwen": "alibaba",
+    "mistral": "mistral", "llama": "llama",
+}
+
+
 def catalog_provider(provider: str) -> str:
     """The models.dev catalog id for a Hermes provider id (identity when unmapped)."""
     try:
@@ -44,6 +54,44 @@ def catalog_provider(provider: str) -> str:
     except Exception:  # noqa: BLE001 - outside the gateway, or Hermes moved it
         table = FALLBACK_PROVIDER_ALIASES
     return table.get(provider) or FALLBACK_PROVIDER_ALIASES.get(provider) or provider
+
+
+def model_variants(model: str) -> list[str]:
+    """The id without a bracketed variant tag (`name[1m]`), then also without a path prefix
+    (`models/name`, `vendor/name`). The tagged id is never tried: catalogs carry no tags, and
+    entry_for's snapshot matching would read `claude-opus-5-5[1m]` as `claude-opus-5`."""
+    bare = re.sub(r"\[[^\]]*\]$", "", model).strip()
+    out = [bare]
+    if "/" in bare:
+        out.append(bare.rsplit("/", 1)[1])
+    return [m for i, m in enumerate(out) if m and m not in out[:i]]
+
+
+def maker_catalogs(model: str) -> list[str]:
+    """Catalog ids of the lab that MAKES this model, best guess first. A subscription or
+    custom route carries no catalog of its own, so the maker's list price is the honest
+    estimate; a reseller's card is only a last resort."""
+    bare = model_variants(model)[-1]
+    slugs: list[str] = []
+    head = re.sub(r"\[[^\]]*\]$", "", model).split("/", 1)
+    if len(head) == 2:
+        slugs.append(head[0].lower())
+    try:
+        from hermes_cli.model_normalize import detect_vendor
+        detected = detect_vendor(bare)
+    except Exception:  # noqa: BLE001 - outside the gateway
+        detected = None
+    if detected:
+        slugs.append(detected)
+    lower = bare.lower()
+    slugs.extend(v for k, v in FALLBACK_VENDOR_PREFIXES.items()
+                 if lower.split("-")[0] == k or lower.startswith(k))
+    out: list[str] = []
+    for slug in slugs:
+        for cand in (catalog_provider(slug), slug, slug.replace("-", ""), slug.removesuffix("ai")):
+            if cand and cand not in out:
+                out.append(cand)
+    return out
 
 
 def hermes_home() -> Path:
@@ -152,30 +200,31 @@ def rates_for(cache: dict, provider: str, model: str) -> dict[str, float]:
 
 def resolve_lookup(cache: dict, provider: str, model: str) -> tuple[dict, str | None, str]:
     """(rates, released, provider_used) for one model."""
-    hit = entry_for(cache, provider, model) if provider else None
-    used = provider
-    if hit is None and provider:
-        mapped = catalog_provider(provider)
-        if mapped != provider:
-            hit = entry_for(cache, mapped, model)
-            if hit is not None:
-                used = mapped
-    if hit is None:
+    variants = model_variants(model)
+
+    def first_priced(catalogs):
+        """First (catalog, entry) with a cost card, else the first entry at all."""
+        found = [(c, e) for c in catalogs for v in variants
+                 if (e := entry_for(cache, c, v)) is not None]
+        return next((pair for pair in found if rates_of(pair[1])), found[0] if found else None)
+
+    # 1. the route's own catalog (as given, then via Hermes's provider map),
+    # 2. the model maker's catalog, 3. resellers in PROVIDER_PREFERENCE order.
+    own = [provider, catalog_provider(provider)] if provider else []
+    chosen = first_priced(dict.fromkeys(own))
+    if chosen is None or not rates_of(chosen[1]):
+        maker = first_priced([c for c in maker_catalogs(model) if c not in own])
+        if maker and (chosen is None or rates_of(maker[1])):
+            chosen = maker
+    hit, used = (chosen[1], chosen[0]) if chosen else (None, provider)
+    if hit is None or not rates_of(hit):
         ranked = sorted(
             (k for k in cache if isinstance(cache.get(k), dict)),
             key=lambda k: (PROVIDER_PREFERENCE.index(k) if k in PROVIDER_PREFERENCE else len(PROVIDER_PREFERENCE), k),
         )
-        found = []
-        for candidate in ranked:
-            if candidate == provider:
-                continue
-            other = entry_for(cache, candidate, model)
-            if other is not None:
-                found.append((candidate, other))
-        priced = next((pair for pair in found if rates_of(pair[1])), None)
-        chosen = priced or (found[0] if found else None)
-        if chosen:
-            used, hit = chosen
+        resold = first_priced([k for k in ranked if k not in own])
+        if resold and (hit is None or rates_of(resold[1])):
+            used, hit = resold
     if hit is None:
         return {}, None, provider
     return rates_of(hit), released_of(hit), used
