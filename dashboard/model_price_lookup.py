@@ -24,6 +24,27 @@ LOG = logging.getLogger(__name__)
 # Preference when the session's model is served by several catalog providers.
 PROVIDER_PREFERENCE = ("opencode-go", "opencode-zen", "opencode", "openrouter", "deepseek", "nous")
 
+# Hermes provider ids that are not models.dev catalog ids. A subscription route
+# (e.g. ChatGPT/Codex OAuth) is priced at its vendor's own card, not at whichever
+# reseller happens to rank first in PROVIDER_PREFERENCE. Hermes ships the
+# authoritative table; this copy covers installs where it cannot be imported.
+FALLBACK_PROVIDER_ALIASES = {
+    "openai-api": "openai", "openai-codex": "openai", "opencode-zen": "opencode",
+    "gemini": "google", "qwen-oauth": "alibaba", "minimax-oauth": "minimax",
+    "kimi": "kimi-for-coding", "kimi-coding": "kimi-for-coding", "moonshot": "kimi-for-coding",
+    "kimi-coding-cn": "kimi-for-coding", "ai-gateway": "vercel", "kilocode": "kilo",
+    "fireworks": "fireworks-ai", "novita": "novita-ai",
+}
+
+
+def catalog_provider(provider: str) -> str:
+    """The models.dev catalog id for a Hermes provider id (identity when unmapped)."""
+    try:
+        from agent.models_dev import PROVIDER_TO_MODELS_DEV as table
+    except Exception:  # noqa: BLE001 - outside the gateway, or Hermes moved it
+        table = FALLBACK_PROVIDER_ALIASES
+    return table.get(provider) or FALLBACK_PROVIDER_ALIASES.get(provider) or provider
+
 
 def hermes_home() -> Path:
     """Resolve the active Hermes home (profile-aware inside the gateway)."""
@@ -133,6 +154,12 @@ def resolve_lookup(cache: dict, provider: str, model: str) -> tuple[dict, str | 
     """(rates, released, provider_used) for one model."""
     hit = entry_for(cache, provider, model) if provider else None
     used = provider
+    if hit is None and provider:
+        mapped = catalog_provider(provider)
+        if mapped != provider:
+            hit = entry_for(cache, mapped, model)
+            if hit is not None:
+                used = mapped
     if hit is None:
         ranked = sorted(
             (k for k in cache if isinstance(cache.get(k), dict)),

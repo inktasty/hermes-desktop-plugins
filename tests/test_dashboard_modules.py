@@ -95,6 +95,15 @@ class DashboardModuleTests(unittest.TestCase):
                 self.assertEqual(result["provider"], "synthetic-beta")
                 self.assertEqual(result["input"], 5.0)
 
+    def test_price_lookup_maps_subscription_provider_to_vendor_card(self):
+        card = {"cost": {"input": 8, "output": 40, "cache_read": 0.4}}
+        cache = {name: {"models": {"gpt-synthetic": card}} for name in ("opencode", "openai")}
+        (self.home / "models_dev_cache.json").write_text(json.dumps(cache), encoding="utf-8")
+        result = self.price.lookup_price("gpt-synthetic", "openai-codex")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["requested_provider"], "openai-codex")
+        self.assertEqual(result["provider"], "openai")
+
     def test_price_lookup_date_only_entry_succeeds(self):
         cache = {
             "opencode-go": {

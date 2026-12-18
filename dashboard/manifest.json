@@ -2,7 +2,7 @@
   "name": "usage-kit",
   "label": "Usage Kit",
   "description": "Backend API for the Usage Kit desktop plugin",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "tab": {
     "path": "/usage-kit",
     "hidden": true

@@ -1,5 +1,5 @@
 name: usage-kit
-version: 2.0.1
+version: 2.0.2
 description: "Usage Kit: DeepSeek chip, OpenCode Go chip and page, and session cost chip for Hermes Desktop (formerly DeepSeek Rate / deepseek-rate, OpenCode Go Usage / opencode-usage, Session Usage / session-usage)."
 author: inktasty
 license: MIT

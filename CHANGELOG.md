@@ -2,6 +2,11 @@
 
 All notable changes to Usage Kit (`inktasty/hermes-desktop-plugins`) are documented in this file.
 
+## [2.0.2] - 2026-12-18
+
+### Fixed
+- **Session cost on subscription routes:** a session served through a Hermes provider id that is not a models.dev catalog id (for example `openai-codex`, ChatGPT/Codex sign-in) is now priced at the vendor's own card (`openai`) using Hermes's provider map, instead of falling through to the first reseller in the preference list (`opencode`). The tooltip now names the right card.
+
 ## [2.0.1] - 2026-12-15
 
 ### Docs

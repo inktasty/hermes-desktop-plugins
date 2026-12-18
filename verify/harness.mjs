@@ -1292,7 +1292,7 @@ async function testOpencodeUsageFull() {
 
     // Update nudge (gateway newer -> exact app labels + Open Plugins + Copy repo name)
     check('update-nudge: page shows layout-neutral Hermes Market and Force reinstall labels',
-      pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.1.') &&
+      pageOut.text.includes('Usage Kit v2.1.0 is available. This computer has v2.0.2.') &&
       pageOut.text.includes('In Hermes Market (Capabilities in the classic layout), open Plugins, reinstall inktasty/hermes-desktop-plugins with Install from Git (the + button), and turn on Force reinstall (replace if already installed) under Advanced.'),
       pageOut.text)
     primOf(pageOut, 'Button').find(b => b.props.children === 'Open Plugins').props.onClick()
